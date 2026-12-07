@@ -1,21 +1,41 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Screen } from '../../app/Screen'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
+import type { RoundResult } from '../../types/game'
 import { MOVE_META, formatSigned } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
 import { announcement, calculationLine, formatValue, headline, nextRoundLabel } from './summary'
 
 export function RevealScreen() {
+  const { state } = useGame()
+  if (!state.lastResult) {
+    return (
+      <Screen title="Round results">
+        <p role="status" className="text-muted">
+          Waiting for results…
+        </p>
+      </Screen>
+    )
+  }
+  // Mounted only once a result exists, so the focus effect below always finds its heading.
+  return <RevealContent result={state.lastResult} />
+}
+
+function RevealContent({ result }: { result: RoundResult }) {
   const { state, client } = useGame()
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const result = state.lastResult
+  const [message, setMessage] = useState('')
 
   // Land on the result: the game screen that held focus has just unmounted.
+  // The live region starts empty and is filled after mount so screen readers
+  // see a change and announce it.
   useEffect(() => {
     headingRef.current?.focus()
-  }, [])
-
-  if (!result) return null
+    // Deferred a frame so the empty region is in the DOM before its text changes.
+    const frame = requestAnimationFrame(() => setMessage(announcement(result, state.youId)))
+    return () => cancelAnimationFrame(frame)
+  }, [result, state.youId])
 
   const myMove = result.moves[state.youId] ?? null
 
@@ -32,7 +52,7 @@ export function RevealScreen() {
         {headline(result)}
       </h1>
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement(result, state.youId)}
+        {message}
       </p>
 
       <p className="text-sm text-modifier">
