@@ -38,10 +38,12 @@ export function scoreRound(
   return points
 }
 
-/** Ids with the highest total; ties share the win. */
+const EPSILON = 1e-9
+
+/** Ids with the highest total (within float tolerance); ties share the win. */
 export function getWinners(totals: Record<string, number>): string[] {
   const entries = Object.entries(totals)
   if (entries.length === 0) return []
   const max = Math.max(...entries.map(([, total]) => total))
-  return entries.filter(([, total]) => total === max).map(([id]) => id)
+  return entries.filter(([, total]) => max - total < EPSILON).map(([id]) => id)
 }

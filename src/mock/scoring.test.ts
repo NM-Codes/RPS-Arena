@@ -73,3 +73,22 @@ describe('getWinners', () => {
     expect(getWinners({ a: 1, b: 3, c: 2 })).toEqual(['b'])
   })
 })
+
+describe('getWinners float tolerance', () => {
+  it('treats mathematically equal totals built from thirds as a tie', () => {
+    const a = 1 / 3 + 2 / 3 + 1 / 3 + 2 / 3
+    const b = 2 / 3 + 1 / 3 + 2 / 3 + 1 / 3 + 0.1 + 0.2 - 0.3
+    const c = 0.1 + 0.2
+    expect(c).not.toBe(0.3)
+    expect(getWinners({ a, b })).toEqual(['a', 'b'])
+    expect(getWinners({ x: c, y: 0.3 })).toEqual(['x', 'y'])
+  })
+
+  it('still separates genuinely different totals', () => {
+    expect(getWinners({ a: 3, b: 3 - 1e-6 })).toEqual(['a'])
+  })
+
+  it('returns [] for no players', () => {
+    expect(getWinners({})).toEqual([])
+  })
+})
