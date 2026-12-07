@@ -8,6 +8,12 @@
   --color-modifier: #a78bfa;
   --color-win: #34d399;
   --color-danger: #f87171;
+
+  /* shadcn-style aliases so beUI components pick up the arena palette. */
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-text);
+  --color-muted-foreground: var(--color-muted);
+  --color-border: color-mix(in oklab, var(--color-muted) 30%, transparent);
 }
 
 :root {
