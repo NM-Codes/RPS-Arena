@@ -2,17 +2,16 @@ import { useId } from 'react'
 import { MOVES, type PlayerView, type RoundResult } from '../../types/game'
 import { formatPoints, formatSigned } from '../../lib/format'
 import { rankStandings } from '../results/standings'
-import { MOVE_META } from './moves'
+import { MOVE_META } from '../game/moves'
 
-type SidePanelProps = {
+type ScoresPanelProps = {
   players: PlayerView[]
   youId: string
   history: RoundResult[]
 }
 
-/** Standings and per-round move distribution. Used beside the game and in the mobile sheet. */
-export function SidePanel({ players, youId, history }: SidePanelProps) {
-  // Rendered twice (aside + mobile sheet), so ids must be unique per instance.
+/** Standings and per-round move distribution, shown on the reveal screen after each round. */
+export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
   const id = useId()
   const standings = rankStandings(players)
   const rounds = [...history].reverse()
