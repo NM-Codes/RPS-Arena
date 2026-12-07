@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BottomSheet } from '../../components/motion/bottom-sheet'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
@@ -31,6 +31,13 @@ export function GameScreen() {
   const { state } = useGame()
   const isDesktop = useIsDesktop()
   const [scoresOpen, setScoresOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+
+  // The pressed button (Start game / Next round) has just unmounted; land on the round heading.
+  // Runs once per round, so later re-renders (timer, lock-in) never steal focus.
+  useEffect(() => {
+    headingRef.current?.focus()
+  }, [state.round])
 
   const panel = <SidePanel players={state.players} youId={state.youId} history={state.history} />
 
@@ -38,7 +45,11 @@ export function GameScreen() {
     <main className="mx-auto grid min-h-dvh w-full max-w-6xl content-start gap-8 bg-bg px-4 py-6 text-text lg:grid-cols-[minmax(0,1fr)_22rem] lg:py-10">
       <div className="flex min-w-0 flex-col gap-6">
         <header className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
+          >
             Round {state.round} <span className="text-muted">of {state.totalRounds}</span>
           </h1>
           <Button variant="ghost" className="lg:hidden" onClick={() => setScoresOpen(true)}>
