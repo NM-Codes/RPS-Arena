@@ -6,6 +6,7 @@ import type { RoundResult } from '../../types/game'
 import { formatPoints, formatSigned } from '../../lib/format'
 import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
+import { ScoresPanel } from './ScoresPanel'
 import { announcement, calculationLine, headline, nextRoundLabel } from './summary'
 
 export function RevealScreen() {
@@ -41,69 +42,81 @@ function RevealContent({ result }: { result: RoundResult }) {
   const myMove = result.moves[state.youId] ?? null
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 bg-bg px-4 py-8 text-text">
-      <p className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
-        Round {result.round} of {state.totalRounds}
-      </p>
-      <h1
-        ref={headingRef}
-        tabIndex={-1}
-        className="text-3xl font-bold text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
-      >
-        {headline(result)}
-      </h1>
-      <p role="status" aria-live="polite" className="sr-only">
-        {message}
-      </p>
+    <main className="mx-auto grid min-h-dvh w-full max-w-6xl content-start gap-6 bg-bg px-4 py-8 text-text lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-8">
+      <div className="flex min-w-0 flex-col gap-6 lg:col-start-1">
+        <p className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+          Round {result.round} of {state.totalRounds}
+        </p>
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-3xl font-bold text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
+        >
+          {headline(result)}
+        </h1>
+        <p role="status" aria-live="polite" className="sr-only">
+          {message}
+        </p>
 
-      <p className="text-sm text-modifier">
-        Modifier: {MOVE_META[result.modifier.move].label} {formatSigned(result.modifier.value)}
-      </p>
+        <p className="text-sm text-modifier">
+          Modifier: {MOVE_META[result.modifier.move].label} {formatSigned(result.modifier.value)}
+        </p>
 
-      <DistributionBar counts={result.counts} myMove={myMove} />
+        <DistributionBar counts={result.counts} myMove={myMove} />
 
-      <p className="rounded-lg bg-surface px-4 py-3 break-words">{calculationLine(result, state.youId)}</p>
+        <p className="rounded-lg bg-surface px-4 py-3 break-words">{calculationLine(result, state.youId)}</p>
 
-      <section aria-labelledby="round-points" className="flex flex-col gap-2">
-        <h2 id="round-points" className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
-          Points this round
+        <section aria-labelledby="round-points" className="flex flex-col gap-2">
+          <h2 id="round-points" className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+            Points this round
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {state.players.map((p) => {
+              const move = result.moves[p.id] ?? null
+              const you = p.id === state.youId
+              return (
+                <li
+                  key={p.id}
+                  className={`flex min-h-11 items-center gap-3 rounded-lg border px-4 py-2 ${
+                    you ? 'border-win bg-win/10' : 'border-muted/20 bg-surface'
+                  }`}
+                >
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium break-words">{p.name}</span>
+                    {you && (
+                      <span className="rounded-full border border-win px-2 text-xs font-semibold text-win">You</span>
+                    )}
+                    {p.isBot && (
+                      <span className="rounded-full border border-modifier px-2 text-xs font-semibold text-modifier">
+                        AI
+                      </span>
+                    )}
+                    <span className="text-sm text-muted">{move ? MOVE_META[move].label : 'Did not play'}</span>
+                  </span>
+                  <span className="font-mono tabular-nums">{formatPoints(result.points[p.id] ?? 0)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+
+        <p className="text-sm text-muted">
+          Each point score is the number of players who picked the move you beat, divided by the number who picked the
+          same move as you, plus the modifier if it applies.
+        </p>
+      </div>
+
+      {/* Below the result on mobile, beside it on desktop. Shown only here, never while choosing. */}
+      <aside aria-labelledby="scores-heading" className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <h2 id="scores-heading" className="text-lg font-semibold">
+          Scores
         </h2>
-        <ul className="flex flex-col gap-2">
-          {state.players.map((p) => {
-            const move = result.moves[p.id] ?? null
-            const you = p.id === state.youId
-            return (
-              <li
-                key={p.id}
-                className={`flex min-h-11 items-center gap-3 rounded-lg border px-4 py-2 ${
-                  you ? 'border-win bg-win/10' : 'border-muted/20 bg-surface'
-                }`}
-              >
-                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-medium break-words">{p.name}</span>
-                  {you && (
-                    <span className="rounded-full border border-win px-2 text-xs font-semibold text-win">You</span>
-                  )}
-                  {p.isBot && (
-                    <span className="rounded-full border border-modifier px-2 text-xs font-semibold text-modifier">
-                      AI
-                    </span>
-                  )}
-                  <span className="text-sm text-muted">{move ? MOVE_META[move].label : 'Did not play'}</span>
-                </span>
-                <span className="font-mono tabular-nums">{formatPoints(result.points[p.id] ?? 0)}</span>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+        <ScoresPanel players={state.players} youId={state.youId} history={state.history} />
+      </aside>
 
-      <p className="text-sm text-muted">
-        Each point score is the number of players who picked the move you beat, divided by the number who picked the
-        same move as you, plus the modifier if it applies.
-      </p>
-
-      <Button onClick={() => client.continueToNextRound()}>{nextRoundLabel(state.round, state.totalRounds)}</Button>
+      <Button className="lg:col-start-1" onClick={() => client.continueToNextRound()}>
+        {nextRoundLabel(state.round, state.totalRounds)}
+      </Button>
     </main>
   )
 }

@@ -47,7 +47,7 @@ npm run preview  # serve the production build locally
 
 - React 19 + TypeScript, built with Vite
 - Tailwind CSS 4 (design tokens in `src/styles/tokens.css`)
-- [beUI](https://beui.dev) components (currently the bottom sheet)
+- [beUI](https://beui.dev) components (set up via the shadcn registry; the one vendored component, a bottom sheet, is currently unused)
 - Vitest for tests, oxlint for linting
 - Planned backend: Cloudflare Workers with one Durable Object per game room, and the Cloudflare Agents SDK (`McpAgent`) for the MCP server
 

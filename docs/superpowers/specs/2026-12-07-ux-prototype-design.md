@@ -69,6 +69,7 @@ Valt av Najah & Johanna: **alternativ 1.**
 - **Stämning:** spänd och strategisk (mörk arena).
 - **Enheter:** mobil och dator lika viktiga.
 - **Spelskärm:** "C" – draget i mitten, med en sidopanel för poäng och historik. På bred skärm ligger panelen bredvid; på mobil blir den ett utfällbart blad.
+- **Ändrat efter test (2026-12-07):** poängpanelen (ställning + tidigare rundor) visas inte längre på spelskärmen utan på avslöjandet, efter varje runda, för att valet ska vara ren. Det ersätter delen av "Spelskärm C" som gällde sidopanel och bottenblad.
 - **Avslöjande:** "B" – en fördelningsstapel (t.ex. 🪨 5 · ✂️ 3 · 📄 2) där din grupp markeras, texten "Minoriteten vann den här rundan", och en kort uträkning (`5 ÷ 2 = 2.5 + 0.5 = 3.0`).
 - **Leverans:** klickbar React-prototyp, plus korta tokens- och flödesanteckningar i `docs/ux/`.
 
