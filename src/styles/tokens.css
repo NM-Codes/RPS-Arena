@@ -1,0 +1,21 @@
+/* Dark arena palette. Text/background pairs meet WCAG AA (4.5:1). */
+@theme {
+  --color-bg: #0b0d12;
+  --color-surface: #151a24;
+  --color-text: #e8ebf2;
+  --color-muted: #9aa4b8;
+  --color-accent: #f5a524;
+  --color-modifier: #a78bfa;
+  --color-win: #34d399;
+  --color-danger: #f87171;
+
+  /* shadcn-style aliases so beUI components pick up the arena palette. */
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-text);
+  --color-muted-foreground: var(--color-muted);
+  --color-border: color-mix(in oklab, var(--color-muted) 30%, transparent);
+}
+
+:root {
+  color-scheme: dark;
+}
