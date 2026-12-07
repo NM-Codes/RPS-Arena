@@ -7,7 +7,7 @@ export function PlayerDots({ players, youId }: { players: PlayerView[]; youId: s
       {players.map((p) => (
         <li
           key={p.id}
-          className="flex min-w-0 items-center gap-2 rounded-full border border-muted/30 bg-surface px-3 py-1 text-sm"
+          className="flex min-w-0 items-center gap-2 glass rounded-full px-3 py-1 text-sm"
         >
           <span
             aria-hidden="true"

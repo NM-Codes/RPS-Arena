@@ -27,7 +27,7 @@ export function DistributionBar({ counts, myMove }: DistributionBarProps) {
         {MOVES.filter((m) => counts[m] > 0).map((m) => (
           <div
             key={m}
-            className={`h-full ${m === myMove ? 'bg-accent' : 'bg-muted/40'} ${reduced ? '' : 'transition-[flex-grow] duration-500 ease-out'}`}
+            className={`h-full ${m === myMove ? 'bg-neon' : 'bg-muted/40'} ${reduced ? '' : 'transition-[flex-grow] duration-500 ease-out'}`}
             style={{ flexGrow: shown ? counts[m] : 0, flexBasis: 0 }}
           />
         ))}
@@ -40,7 +40,7 @@ export function DistributionBar({ counts, myMove }: DistributionBarProps) {
             <li
               key={m}
               className={`flex min-w-0 flex-col items-center gap-1 rounded-lg border-2 px-2 py-3 text-center ${
-                mine ? 'border-accent bg-accent/10' : 'border-transparent bg-surface'
+                mine ? 'border-neon bg-neon/10' : 'glass'
               }`}
             >
               <span aria-hidden="true" className="text-2xl">
@@ -51,7 +51,7 @@ export function DistributionBar({ counts, myMove }: DistributionBarProps) {
                 {counts[m]}
                 <span className="sr-only"> {counts[m] === 1 ? 'player' : 'players'} of {total}</span>
               </span>
-              {mine && <span className="text-xs font-semibold text-accent">Your pick</span>}
+              {mine && <span className="text-xs font-semibold text-neon">Your pick</span>}
             </li>
           )
         })}

@@ -29,9 +29,9 @@ export function LobbyScreen() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 bg-bg px-4 py-10 text-text">
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 px-4 py-10 text-text">
       <header className="flex flex-col gap-3">
-        <p className="text-sm font-semibold tracking-[0.2em] text-accent uppercase">
+        <p className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
           Lobby
         </p>
         <h1 className="text-3xl leading-tight font-bold sm:text-4xl">
@@ -41,13 +41,13 @@ export function LobbyScreen() {
 
       <section
         aria-labelledby="code-heading"
-        className="flex flex-col gap-3 rounded-xl border border-muted/30 bg-surface p-5"
+        className="flex flex-col gap-3 glass rounded-2xl p-5"
       >
         <h2 id="code-heading" className="text-sm font-medium text-muted">
           Room code
         </h2>
         <p
-          className="font-mono text-5xl font-bold tracking-[0.3em] text-accent sm:text-6xl"
+          className="font-mono text-5xl font-bold tracking-[0.3em] text-white sm:text-6xl"
           aria-label={`Room code ${state.roomCode.split("").join(" ")}`}
         >
           {state.roomCode}
@@ -73,16 +73,16 @@ export function LobbyScreen() {
           {state.players.map((p) => (
             <li
               key={p.id}
-              className="flex min-h-11 items-center gap-3 rounded-lg border border-muted/20 bg-surface px-4 py-2"
+              className="flex min-h-11 items-center gap-3 glass rounded-lg px-4 py-2"
             >
               <span className="font-medium">{p.name}</span>
               {p.id === state.youId && (
-                <span className="rounded-full border border-win px-2 text-xs font-semibold text-win">
+                <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">
                   You
                 </span>
               )}
               {p.isBot && (
-                <span className="rounded-full border border-modifier px-2 text-xs font-semibold text-modifier">
+                <span className="rounded-full border border-pop bg-rosewood px-2 text-xs font-semibold text-white">
                   AI
                 </span>
               )}
