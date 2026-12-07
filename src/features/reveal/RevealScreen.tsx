@@ -1,12 +1,88 @@
-import { DevButton, Screen } from '../../app/Screen'
+import { useEffect, useRef } from 'react'
+import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
+import { MOVE_META, formatSigned } from '../game/moves'
+import { DistributionBar } from './DistributionBar'
+import { announcement, calculationLine, formatValue, headline, nextRoundLabel } from './summary'
 
 export function RevealScreen() {
   const { state, client } = useGame()
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const result = state.lastResult
+
+  // Land on the result: the game screen that held focus has just unmounted.
+  useEffect(() => {
+    headingRef.current?.focus()
+  }, [])
+
+  if (!result) return null
+
+  const myMove = result.moves[state.youId] ?? null
+
   return (
-    <Screen title="RevealScreen">
-      <p className="text-muted">Round {state.round} revealed</p>
-      <DevButton onClick={() => client.continueToNextRound()}>Continue</DevButton>
-    </Screen>
+    <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 bg-bg px-4 py-8 text-text">
+      <p className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+        Round {result.round} of {state.totalRounds}
+      </p>
+      <h1
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-3xl font-bold text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
+      >
+        {headline(result)}
+      </h1>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement(result, state.youId)}
+      </p>
+
+      <p className="text-sm text-modifier">
+        Modifier: {MOVE_META[result.modifier.move].label} {formatSigned(result.modifier.value)}
+      </p>
+
+      <DistributionBar counts={result.counts} myMove={myMove} />
+
+      <p className="rounded-lg bg-surface px-4 py-3 break-words">{calculationLine(result, state.youId)}</p>
+
+      <section aria-labelledby="round-points" className="flex flex-col gap-2">
+        <h2 id="round-points" className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+          Points this round
+        </h2>
+        <ul className="flex flex-col gap-2">
+          {state.players.map((p) => {
+            const move = result.moves[p.id] ?? null
+            const you = p.id === state.youId
+            return (
+              <li
+                key={p.id}
+                className={`flex min-h-11 items-center gap-3 rounded-lg border px-4 py-2 ${
+                  you ? 'border-win bg-win/10' : 'border-muted/20 bg-surface'
+                }`}
+              >
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium break-words">{p.name}</span>
+                  {you && (
+                    <span className="rounded-full border border-win px-2 text-xs font-semibold text-win">You</span>
+                  )}
+                  {p.isBot && (
+                    <span className="rounded-full border border-modifier px-2 text-xs font-semibold text-modifier">
+                      AI
+                    </span>
+                  )}
+                  <span className="text-sm text-muted">{move ? MOVE_META[move].label : 'Did not play'}</span>
+                </span>
+                <span className="font-mono tabular-nums">{formatValue(result.points[p.id] ?? 0)}</span>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+
+      <p className="text-sm text-muted">
+        Each point score is the number of players who picked the move you beat, divided by the number who picked the
+        same move as you, plus the modifier if it applies.
+      </p>
+
+      <Button onClick={() => client.continueToNextRound()}>{nextRoundLabel(state.round, state.totalRounds)}</Button>
+    </main>
   )
 }
