@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 
 const inputClass =
-  'min-h-11 w-full rounded-lg border border-muted/40 bg-surface px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-[invalid=true]:border-danger'
+  'min-h-11 w-full glass rounded-lg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon aria-[invalid=true]:border-danger'
 
 export function HomeScreen({ onRules }: { onRules: () => void }) {
   const { client } = useGame()
@@ -41,9 +41,9 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 bg-bg px-4 py-10 text-text">
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 px-4 py-10 text-text">
       <header className="flex flex-col gap-3">
-        <p className="text-sm font-semibold tracking-[0.2em] text-accent uppercase">RPS Arena</p>
+        <p className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">RPS Arena</p>
         <h1 className="text-4xl leading-tight font-bold sm:text-5xl">Three moves. No safe bets.</h1>
         <p className="text-lg text-muted">
           Rock, paper, scissors for up to ten players. Everyone picks in secret, and the

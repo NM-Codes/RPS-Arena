@@ -11,7 +11,7 @@ const steps = [
 
 export function RulesScreen({ onBack }: { onBack: () => void }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-8 bg-bg px-4 py-10 text-text">
+    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-8 px-4 py-10 text-text">
       <Button variant="ghost" onClick={onBack} className="self-start">
         Back
       </Button>
@@ -19,8 +19,8 @@ export function RulesScreen({ onBack }: { onBack: () => void }) {
 
       <ol className="flex flex-col gap-4">
         {steps.map((s, i) => (
-          <li key={s.title} className="flex gap-4 rounded-lg bg-surface p-4">
-            <span aria-hidden="true" className="w-6 shrink-0 text-2xl font-bold text-accent">
+          <li key={s.title} className="glass flex gap-4 rounded-lg p-4">
+            <span aria-hidden="true" className="w-6 shrink-0 text-2xl font-bold text-neon">
               {i + 1}
             </span>
             <div>
@@ -31,11 +31,11 @@ export function RulesScreen({ onBack }: { onBack: () => void }) {
         ))}
       </ol>
 
-      <section className="flex flex-col gap-3 rounded-lg border border-muted/30 p-4">
+      <section className="flex flex-col gap-3 glass rounded-lg p-4">
         <h2 className="text-lg font-semibold">Worked example</h2>
         <p className="text-muted">
           10 players: 5 Rock, 3 Scissors, 2 Paper. The round modifier is{' '}
-          <span className="font-semibold text-modifier">Paper +0.5</span>.
+          <span className="font-semibold text-pop-text">Paper +0.5</span>.
         </p>
         <p className="text-muted">
           Paper beats the 5 Rocks, so b = 5. Two players chose Paper, so n = 2.

@@ -9,7 +9,7 @@ export function ModifierBanner({ modifier }: { modifier: Modifier }) {
   return (
     <section
       aria-labelledby="modifier-heading"
-      className="flex items-center gap-4 rounded-xl border-2 border-modifier bg-surface px-4 py-3"
+      className="flex items-center gap-4 glass rounded-2xl border-2 border-pop px-4 py-3 shadow-[0_0_28px_-8px_var(--color-pop)]"
     >
       <span aria-hidden="true" className="text-4xl">
         {icon}
@@ -17,12 +17,12 @@ export function ModifierBanner({ modifier }: { modifier: Modifier }) {
       <div className="min-w-0">
         <h2
           id="modifier-heading"
-          className="text-xs font-semibold tracking-[0.2em] text-modifier uppercase"
+          className="text-xs font-semibold tracking-[0.2em] text-pop-text uppercase"
         >
           Round modifier
         </h2>
         <p className="text-2xl font-bold break-words">
-          {label} <span className="text-modifier">{value}</span> this round
+          {label} <span className="text-pop-text">{value}</span> this round
         </p>
         <p className="text-sm text-muted">
           Everyone who picks {label} gets {value} on top of their b ÷ n score.

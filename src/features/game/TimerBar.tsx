@@ -36,7 +36,7 @@ export function TimerBar({ endsAt, announce }: { endsAt: number; announce: boole
       </div>
       <div aria-hidden="true" className="h-3 overflow-hidden rounded-full bg-surface">
         <div
-          className={`h-full w-full origin-left rounded-full transition-transform duration-1000 ease-linear ${urgent ? 'bg-danger' : 'bg-accent'}`}
+          className={`h-full w-full origin-left rounded-full transition-transform duration-1000 ease-linear ${urgent ? 'bg-danger' : 'bg-neon'}`}
           style={{ transform: `scaleX(${fraction})` }}
         />
       </div>

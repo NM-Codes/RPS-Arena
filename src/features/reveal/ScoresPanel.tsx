@@ -19,7 +19,7 @@ export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
   return (
     <div className="flex flex-col gap-6">
       <section aria-labelledby={`${id}-standings`} className="flex flex-col gap-2">
-        <h3 id={`${id}-standings`} className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+        <h3 id={`${id}-standings`} className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
           Standings
         </h3>
         <ol className="flex flex-col gap-1">
@@ -29,13 +29,13 @@ export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
               <li
                 key={p.id}
                 className={`flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 ${
-                  you ? 'border-win bg-win/10' : 'border-transparent bg-surface'
+                  you ? 'border-neon bg-neon/10' : 'glass'
                 }`}
               >
                 <span className="w-5 shrink-0 text-muted tabular-nums">{rank}.</span>
                 <span className="min-w-0 flex-1 font-medium break-words">
                   {p.name}
-                  {you && <span className="ml-2 text-xs font-semibold text-win">You</span>}
+                  {you && <span className="ml-2 text-xs font-semibold text-neon">You</span>}
                 </span>
                 <span className="font-mono tabular-nums">{formatPoints(p.total)}</span>
               </li>
@@ -45,7 +45,7 @@ export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
       </section>
 
       <section aria-labelledby={`${id}-history`} className="flex flex-col gap-2">
-        <h3 id={`${id}-history`} className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+        <h3 id={`${id}-history`} className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
           Past rounds
         </h3>
         {rounds.length === 0 ? (
@@ -73,7 +73,7 @@ export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
                 <tr key={r.round} className="border-t border-muted/20">
                   <th scope="row" className="py-2 text-left font-medium">
                     {r.round}
-                    <span className="block text-xs font-normal text-modifier">
+                    <span className="block text-xs font-normal text-pop-text">
                       ({MOVE_META[r.modifier.move].label} {formatSigned(r.modifier.value)})
                     </span>
                   </th>

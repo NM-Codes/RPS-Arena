@@ -42,15 +42,15 @@ function RevealContent({ result }: { result: RoundResult }) {
   const myMove = result.moves[state.youId] ?? null
 
   return (
-    <main className="mx-auto grid min-h-dvh w-full max-w-6xl content-start gap-6 bg-bg px-4 py-8 text-text lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-8">
+    <main className="mx-auto grid min-h-dvh w-full max-w-6xl content-start gap-6 px-4 py-8 text-text lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-8">
       <div className="flex min-w-0 flex-col gap-6 lg:col-start-1">
-        <p className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+        <p className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
           Round {result.round} of {state.totalRounds}
         </p>
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="text-3xl font-bold text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
+          className="text-3xl font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon"
         >
           {headline(result)}
         </h1>
@@ -58,16 +58,16 @@ function RevealContent({ result }: { result: RoundResult }) {
           {message}
         </p>
 
-        <p className="text-sm text-modifier">
+        <p className="text-sm text-pop-text">
           Modifier: {MOVE_META[result.modifier.move].label} {formatSigned(result.modifier.value)}
         </p>
 
         <DistributionBar counts={result.counts} myMove={myMove} />
 
-        <p className="rounded-lg bg-surface px-4 py-3 break-words">{calculationLine(result, state.youId)}</p>
+        <p className="glass rounded-lg px-4 py-3 break-words">{calculationLine(result, state.youId)}</p>
 
         <section aria-labelledby="round-points" className="flex flex-col gap-2">
-          <h2 id="round-points" className="text-sm font-semibold tracking-[0.2em] text-muted uppercase">
+          <h2 id="round-points" className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
             Points this round
           </h2>
           <ul className="flex flex-col gap-2">
@@ -78,16 +78,16 @@ function RevealContent({ result }: { result: RoundResult }) {
                 <li
                   key={p.id}
                   className={`flex min-h-11 items-center gap-3 rounded-lg border px-4 py-2 ${
-                    you ? 'border-win bg-win/10' : 'border-muted/20 bg-surface'
+                    you ? 'border-neon bg-neon/10' : 'glass'
                   }`}
                 >
                   <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium break-words">{p.name}</span>
                     {you && (
-                      <span className="rounded-full border border-win px-2 text-xs font-semibold text-win">You</span>
+                      <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">You</span>
                     )}
                     {p.isBot && (
-                      <span className="rounded-full border border-modifier px-2 text-xs font-semibold text-modifier">
+                      <span className="rounded-full border border-pop bg-rosewood px-2 text-xs font-semibold text-white">
                         AI
                       </span>
                     )}
