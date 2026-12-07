@@ -106,7 +106,7 @@ describe('MockGameClient', () => {
     const state = client.getState()
     expect(state.phase).toBe('reveal')
     expect(state.history).toHaveLength(1)
-    vi.advanceTimersByTime(60000)
+    vi.advanceTimersByTime(29000) // still inside the reveal pause: nothing else fires
     expect(client.getState()).toBe(state)
   })
 
@@ -190,5 +190,77 @@ describe('MockGameClient', () => {
     listener.mockClear()
     client.submitMove('rock')
     expect(listener).not.toHaveBeenCalled()
+  })
+
+  describe('reveal auto-advance', () => {
+    const PAUSE = 30000
+
+    function toReveal(client: MockGameClient) {
+      client.submitMove('rock')
+      vi.advanceTimersByTime(5500) // bots lock in at exactly 5500 ms with rng 0.5
+      expect(client.getState().phase).toBe('reveal')
+    }
+
+    it('advances to the next round after the pause, not before', () => {
+      const client = startedClient()
+      toReveal(client)
+      vi.advanceTimersByTime(PAUSE - 1)
+      expect(client.getState().phase).toBe('reveal')
+      vi.advanceTimersByTime(1)
+      expect(client.getState().phase).toBe('choosing')
+      expect(client.getState().round).toBe(2)
+    })
+
+    it('uses revealAutoAdvanceMs when given', () => {
+      const client = new MockGameClient({ rng: () => 0.5, revealAutoAdvanceMs: 1000 })
+      client.createRoom('Najah', 3)
+      client.startGame()
+      toReveal(client)
+      vi.advanceTimersByTime(1000)
+      expect(client.getState().round).toBe(2)
+    })
+
+    it('does not advance a second time after a manual continue', () => {
+      const client = startedClient()
+      toReveal(client)
+      vi.advanceTimersByTime(1000)
+      client.continueToNextRound()
+      expect(client.getState().round).toBe(2)
+      // Round 2 times out and reveals at +16 s; the stale timer would fire at +30 s.
+      vi.advanceTimersByTime(PAUSE - 1000)
+      expect(client.getState().round).toBe(2)
+      expect(client.getState().phase).toBe('reveal')
+    })
+
+    it('is cancelled by playAgain', () => {
+      const client = startedClient()
+      toReveal(client)
+      client.playAgain()
+      vi.advanceTimersByTime(PAUSE * 2)
+      expect(client.getState().phase).toBe('lobby')
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('is cancelled by createRoom', () => {
+      const client = startedClient()
+      toReveal(client)
+      client.createRoom('Najah', 3)
+      vi.advanceTimersByTime(PAUSE * 2)
+      expect(client.getState().phase).toBe('lobby')
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('leads to finished after round 10 and leaves no timers', () => {
+      const client = startedClient()
+      for (let round = 1; round < 10; round++) {
+        toReveal(client)
+        client.continueToNextRound()
+      }
+      toReveal(client)
+      expect(client.getState().round).toBe(10)
+      vi.advanceTimersByTime(PAUSE)
+      expect(client.getState().phase).toBe('finished')
+      expect(vi.getTimerCount()).toBe(0)
+    })
   })
 })

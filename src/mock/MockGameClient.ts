@@ -10,7 +10,7 @@ import { BOT_STRATEGIES } from './bots'
 import { TOTAL_ROUNDS, drawModifiers } from './modifiers'
 import { getWinners, scoreRound } from './scoring'
 
-type Options = { rng?: () => number; roundMs?: number; now?: () => number }
+type Options = { rng?: () => number; roundMs?: number; now?: () => number; revealAutoAdvanceMs?: number }
 
 const YOU_ID = 'you'
 const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -48,6 +48,7 @@ export class MockGameClient implements GameClient {
   private readonly rng: () => number
   private readonly roundMs: number
   private readonly now: () => number
+  private readonly revealAutoAdvanceMs: number
 
   private state: GameState = EMPTY_STATE
   private listeners = new Set<() => void>()
@@ -59,6 +60,7 @@ export class MockGameClient implements GameClient {
     this.rng = options.rng ?? Math.random
     this.roundMs = options.roundMs ?? 15000
     this.now = options.now ?? Date.now
+    this.revealAutoAdvanceMs = options.revealAutoAdvanceMs ?? 30000
   }
 
   getState = (): GameState => this.state
@@ -111,6 +113,7 @@ export class MockGameClient implements GameClient {
 
   continueToNextRound(): void {
     if (this.state.phase !== 'reveal') return
+    this.clearTimers()
     if (this.state.round >= TOTAL_ROUNDS) {
       const totals = Object.fromEntries(this.state.players.map((p) => [p.id, p.total]))
       this.setState({
@@ -212,6 +215,8 @@ export class MockGameClient implements GameClient {
       history: [...this.state.history, result],
       players: this.state.players.map((p) => ({ ...p, total: p.total + (points[p.id] ?? 0) })),
     })
+    // Fallback: the reveal normally waits for the player, but must not hang forever.
+    this.timers.push(setTimeout(() => this.continueToNextRound(), this.revealAutoAdvanceMs))
   }
 
   private withLocked(id: string): PlayerView[] {
