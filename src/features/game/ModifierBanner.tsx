@@ -1,5 +1,6 @@
 import type { Modifier } from '../../types/game'
-import { MOVE_META, formatSigned } from './moves'
+import { formatSigned } from '../../lib/format'
+import { MOVE_META } from './moves'
 
 /** The round's modifier, shown prominently before anyone chooses. */
 export function ModifierBanner({ modifier }: { modifier: Modifier }) {

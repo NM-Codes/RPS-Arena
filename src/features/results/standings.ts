@@ -1,5 +1,5 @@
 import type { PlayerView } from '../../types/game'
-import { formatPoints } from '../game/moves'
+import { formatPoints } from '../../lib/format'
 
 /** Same tolerance as the mock's tie rule, so display ranks agree with winnerIds. */
 const EPSILON = 1e-9
@@ -25,11 +25,6 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`
 }
 
-/** formatPoints with a real minus sign instead of a hyphen. */
-export function displayPoints(value: number): string {
-  return formatPoints(value).replace('-', '−')
-}
-
 /** Headline from winnerIds (never recomputed from totals). */
 export function resultsHeadline(players: PlayerView[], winnerIds: string[], youId: string): string {
   if (winnerIds.length === 0) return 'Game over'
@@ -42,5 +37,5 @@ export function resultsHeadline(players: PlayerView[], winnerIds: string[], youI
 export function resultsAnnouncement(players: PlayerView[], youId: string): string {
   const mine = rankStandings(players).find((r) => r.player.id === youId)
   if (!mine) return ''
-  return `You finished ${ordinal(mine.rank)} of ${players.length} with ${displayPoints(mine.player.total)} points.`
+  return `You finished ${ordinal(mine.rank)} of ${players.length} with ${formatPoints(mine.player.total)} points.`
 }

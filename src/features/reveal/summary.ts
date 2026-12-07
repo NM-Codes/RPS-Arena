@@ -1,14 +1,9 @@
 import { MOVES, type Move, type RoundResult } from '../../types/game'
-import { MOVE_META, formatSigned } from '../game/moves'
+import { formatPoints, formatSigned } from '../../lib/format'
+import { MOVE_META } from '../game/moves'
 
 const BEATEN_BY: Record<Move, Move> = { rock: 'scissors', paper: 'rock', scissors: 'paper' }
 const EPSILON = 1e-9
-
-/** At least one decimal, at most two: 3 -> "3.0", 2.5 -> "2.5", 1/3 -> "0.33". */
-export function formatValue(value: number): string {
-  const two = value.toFixed(2)
-  return two.endsWith('0') ? value.toFixed(1) : two
-}
 
 export function beatenMove(move: Move): Move {
   return BEATEN_BY[move]
@@ -57,16 +52,16 @@ export function calculationLine(result: RoundResult, youId: string): string {
   const b = result.counts[beaten]
   const base = b / n
   const verb = b === 0 ? `${MOVE_META[move].label} beat nobody` : `${MOVE_META[move].label} beats ${b} ${MOVE_META[beaten].label}`
-  const division = `${b} ÷ ${n} = ${formatValue(base)}`
+  const division = `${b} ÷ ${n} = ${formatPoints(base)}`
   if (result.modifier.move !== move) return `${verb} · ${division} points`
-  const total = formatValue(result.points[youId] ?? 0)
+  const total = formatPoints(result.points[youId] ?? 0)
   return `${verb} · ${division} · ${formatSigned(result.modifier.value)} modifier = ${total} points`
 }
 
 export function announcement(result: RoundResult, youId: string): string {
   const prefix = `Round ${result.round} revealed.`
   if ((result.moves[youId] ?? null) === null) return `${prefix} You didn't play, so you scored 0 points.`
-  return `${prefix} You scored ${formatValue(result.points[youId] ?? 0)} points.`
+  return `${prefix} You scored ${formatPoints(result.points[youId] ?? 0)} points.`
 }
 
 export function nextRoundLabel(round: number, totalRounds: number): string {

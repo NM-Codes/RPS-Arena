@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
-import { displayPoints, ordinal, rankStandings, resultsAnnouncement, resultsHeadline } from './standings'
+import { formatPoints } from '../../lib/format'
+import { ordinal, rankStandings, resultsAnnouncement, resultsHeadline } from './standings'
 
 export function ResultsScreen() {
   const { state, client } = useGame()
@@ -13,7 +14,7 @@ export function ResultsScreen() {
   const headline = resultsHeadline(players, state.winnerIds, youId)
   const mine = ranked.find((r) => r.player.id === youId)
   const summary = mine
-    ? `You finished ${ordinal(mine.rank)} of ${players.length} with ${displayPoints(mine.player.total)} points.`
+    ? `You finished ${ordinal(mine.rank)} of ${players.length} with ${formatPoints(mine.player.total)} points.`
     : ''
   const shared = state.winnerIds.length > 1
 
@@ -79,7 +80,7 @@ export function ResultsScreen() {
                   )}
                 </span>
                 <span className="font-mono tabular-nums">
-                  {displayPoints(player.total)}
+                  {formatPoints(player.total)}
                   <span className="sr-only"> points</span>
                 </span>
               </li>

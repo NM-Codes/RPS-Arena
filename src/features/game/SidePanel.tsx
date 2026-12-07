@@ -1,6 +1,8 @@
 import { useId } from 'react'
 import { MOVES, type PlayerView, type RoundResult } from '../../types/game'
-import { MOVE_META, formatPoints, formatSigned } from './moves'
+import { formatPoints, formatSigned } from '../../lib/format'
+import { rankStandings } from '../results/standings'
+import { MOVE_META } from './moves'
 
 type SidePanelProps = {
   players: PlayerView[]
@@ -12,7 +14,7 @@ type SidePanelProps = {
 export function SidePanel({ players, youId, history }: SidePanelProps) {
   // Rendered twice (aside + mobile sheet), so ids must be unique per instance.
   const id = useId()
-  const standings = [...players].sort((a, b) => b.total - a.total)
+  const standings = rankStandings(players)
   const rounds = [...history].reverse()
 
   return (
@@ -22,7 +24,7 @@ export function SidePanel({ players, youId, history }: SidePanelProps) {
           Standings
         </h3>
         <ol className="flex flex-col gap-1">
-          {standings.map((p, i) => {
+          {standings.map(({ player: p, rank }) => {
             const you = p.id === youId
             return (
               <li
@@ -31,7 +33,7 @@ export function SidePanel({ players, youId, history }: SidePanelProps) {
                   you ? 'border-win bg-win/10' : 'border-transparent bg-surface'
                 }`}
               >
-                <span className="w-5 shrink-0 text-muted tabular-nums">{i + 1}.</span>
+                <span className="w-5 shrink-0 text-muted tabular-nums">{rank}.</span>
                 <span className="min-w-0 flex-1 font-medium break-words">
                   {p.name}
                   {you && <span className="ml-2 text-xs font-semibold text-win">You</span>}

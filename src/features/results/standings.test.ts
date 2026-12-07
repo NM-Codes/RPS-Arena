@@ -71,10 +71,10 @@ describe('resultsHeadline', () => {
 describe('resultsAnnouncement', () => {
   it('states your rank, field size and points', () => {
     const players = [p('a', 20), p('me', 12.5), p('c', 3), p('d', 1)]
-    expect(resultsAnnouncement(players, 'me')).toBe('You finished 2nd of 4 with 12.50 points.')
+    expect(resultsAnnouncement(players, 'me')).toBe('You finished 2nd of 4 with 12.5 points.')
   })
   it('uses a real minus sign for negative totals', () => {
-    expect(resultsAnnouncement([p('me', -1.5)], 'me')).toBe('You finished 1st of 1 with −1.50 points.')
+    expect(resultsAnnouncement([p('me', -1.5)], 'me')).toBe('You finished 1st of 1 with −1.5 points.')
   })
   it('is empty when you are not in the list', () => {
     expect(resultsAnnouncement([p('a', 1)], 'me')).toBe('')

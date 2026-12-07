@@ -3,9 +3,10 @@ import { Screen } from '../../app/Screen'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import type { RoundResult } from '../../types/game'
-import { MOVE_META, formatSigned } from '../game/moves'
+import { formatPoints, formatSigned } from '../../lib/format'
+import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
-import { announcement, calculationLine, formatValue, headline, nextRoundLabel } from './summary'
+import { announcement, calculationLine, headline, nextRoundLabel } from './summary'
 
 export function RevealScreen() {
   const { state } = useGame()
@@ -90,7 +91,7 @@ function RevealContent({ result }: { result: RoundResult }) {
                   )}
                   <span className="text-sm text-muted">{move ? MOVE_META[move].label : 'Did not play'}</span>
                 </span>
-                <span className="font-mono tabular-nums">{formatValue(result.points[p.id] ?? 0)}</span>
+                <span className="font-mono tabular-nums">{formatPoints(result.points[p.id] ?? 0)}</span>
               </li>
             )
           })}
