@@ -1,0 +1,15 @@
+/* Dark arena palette. Text/background pairs meet WCAG AA (4.5:1). */
+@theme {
+  --color-bg: #0b0d12;
+  --color-surface: #151a24;
+  --color-text: #e8ebf2;
+  --color-muted: #9aa4b8;
+  --color-accent: #f5a524;
+  --color-modifier: #a78bfa;
+  --color-win: #34d399;
+  --color-danger: #f87171;
+}
+
+:root {
+  color-scheme: dark;
+}

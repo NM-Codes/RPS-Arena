@@ -20,7 +20,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+    /* Path alias (beUI / shadcn) */
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src"]
 }
