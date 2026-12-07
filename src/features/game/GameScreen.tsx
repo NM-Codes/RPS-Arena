@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { BottomSheet } from '../../components/motion/bottom-sheet'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import { useCountdown } from '../../hooks/useNow'
@@ -7,30 +6,11 @@ import type { Move } from '../../types/game'
 import { ModifierBanner } from './ModifierBanner'
 import { MovePicker } from './MoveButton'
 import { PlayerDots } from './PlayerDots'
-import { SidePanel } from './SidePanel'
 import { TimerBar } from './TimerBar'
 import { MOVE_META } from './moves'
 
-const DESKTOP_QUERY = '(min-width: 1024px)'
-
-function subscribeDesktop(listener: () => void): () => void {
-  const mql = window.matchMedia(DESKTOP_QUERY)
-  mql.addEventListener('change', listener)
-  return () => mql.removeEventListener('change', listener)
-}
-
-function useIsDesktop(): boolean {
-  return useSyncExternalStore(
-    subscribeDesktop,
-    () => window.matchMedia(DESKTOP_QUERY).matches,
-    () => false,
-  )
-}
-
 export function GameScreen() {
   const { state } = useGame()
-  const isDesktop = useIsDesktop()
-  const [scoresOpen, setScoresOpen] = useState(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   // The pressed button (Start game / Next round) has just unmounted; land on the round heading.
@@ -39,49 +19,20 @@ export function GameScreen() {
     headingRef.current?.focus()
   }, [state.round])
 
-  const panel = <SidePanel players={state.players} youId={state.youId} history={state.history} />
-
+  // Deliberately nothing but the choice here: scores and history are shown on the reveal screen.
   return (
-    <main className="mx-auto grid min-h-dvh w-full max-w-6xl content-start gap-8 bg-bg px-4 py-6 text-text lg:grid-cols-[minmax(0,1fr)_22rem] lg:py-10">
-      <div className="flex min-w-0 flex-col gap-6">
-        <header className="flex items-center justify-between gap-3">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
-          >
-            Round {state.round} <span className="text-muted">of {state.totalRounds}</span>
-          </h1>
-          <Button variant="ghost" className="lg:hidden" onClick={() => setScoresOpen(true)}>
-            Scores
-          </Button>
-        </header>
-        {/* Keyed by round so the draft, errors and timer length reset every round. */}
-        <RoundView key={state.round} />
-      </div>
-
-      <aside aria-labelledby="panel-heading" className="hidden lg:flex lg:flex-col lg:gap-4">
-        <h2 id="panel-heading" className="text-lg font-semibold">
-          Scores
-        </h2>
-        {panel}
-      </aside>
-
-      <BottomSheet
-        open={scoresOpen && !isDesktop}
-        onOpenChange={setScoresOpen}
-        snapPoints={[0.85]}
-        title="Scores"
-        labels={{ close: 'Close scores' }}
-        className="border-muted/30 bg-surface"
-      >
-        <div className="flex flex-col gap-4 pt-2">
-          {panel}
-          <Button variant="ghost" onClick={() => setScoresOpen(false)}>
-            Close
-          </Button>
-        </div>
-      </BottomSheet>
+    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 bg-bg px-4 py-6 text-text lg:py-10">
+      <header>
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-text"
+        >
+          Round {state.round} <span className="text-muted">of {state.totalRounds}</span>
+        </h1>
+      </header>
+      {/* Keyed by round so the draft, errors and timer length reset every round. */}
+      <RoundView key={state.round} />
     </main>
   )
 }

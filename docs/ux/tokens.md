@@ -18,7 +18,7 @@ The prototype is dark only (`:root { color-scheme: dark }`). There is no light t
 | `win` | `#34d399` | "You" badge, your row highlight, locked-in dot, "Winner" badge |
 | `danger` | `#f87171` | Errors, last 5 seconds of the timer |
 
-Aliases (`background`, `foreground`, `muted-foreground`, `border`) exist only so the vendored beUI bottom sheet
+Aliases (`background`, `foreground`, `muted-foreground`, `border`) exist only so the vendored beUI bottom sheet (currently unused)
 picks up the arena palette. Do not use them in new app code.
 
 Why: a dark, low-glare palette with one warm accent. Meaning is never carried by colour alone: states also have
@@ -52,11 +52,11 @@ No custom spacing tokens; Tailwind's 4px scale is used.
   `Screen`), `max-w-6xl` (game), `px-4`, `min-h-dvh`.
 - Vertical rhythm: `gap-6` / `gap-8` between sections, `gap-2` / `gap-3` inside lists.
 - Touch targets: buttons and inputs `min-h-11` (44px); move buttons `min-h-24`.
-- One breakpoint matters: `lg` (1024px). Below it the score panel is a bottom sheet opened from a "Scores"
-  button; at or above it the panel is a fixed 22rem column.
+- One breakpoint matters: `lg` (1024px). On the Reveal screen the Scores panel sits below the result under it and
+  is a fixed 22rem column beside it at or above it. The Game screen is a single column at every width.
 
 ## Motion
 
 `globals.css` shortens animations and transitions to 0.01ms under `prefers-reduced-motion: reduce`.
 `DistributionBar` also skips its grow-in via `usePrefersReducedMotion`. Easing curves (`--ease-out`,
-`--ease-in-out`, `--ease-drawer`) are for the vendored bottom sheet.
+`--ease-in-out`, `--ease-drawer`) are for the vendored bottom sheet (currently unused).
