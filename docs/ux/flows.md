@@ -36,17 +36,18 @@ mobile). States:
 
 **Reveal** (`features/reveal`). Purpose: show how many players picked each move, your calculation and
 everyone's points. Distribution bar plus a text list with the same numbers. States: "didn't lock in" variant
-(0 points, red note); fallback "Waiting for results..." if there is no result yet (guard only).
+(0 points, red note); fallback "Waiting for results..." if there is no result yet (guard only). The reveal
+stays until the player presses the button; the mock auto-advances after 30 s as a fallback.
 
-**Results** (`features/results`). Purpose: final ranking. Ties share a rank and show "Winner" on each winner;
+**Results** (`features/results`). Purpose: final ranking. Ties share a rank and show "Winner" on each winner, or "Shared win" on a tie;
 negative totals are formatted with a real minus sign. "Play again" restarts.
 
 ## Accessibility actually implemented
 
 - Move picker: `role="radiogroup"` labelled by the heading, `role="radio"` + `aria-checked`, roving
   `tabIndex`, arrow keys move and select, disabled when time is up.
-- Focus: Reveal and Results focus their `h1` on mount (`tabIndex=-1`); after locking in, focus moves to the
-  "Locked in" card; Home moves focus to the invalid field. Lobby, Game and Rules do not move focus on mount.
+- Focus: Reveal, Results and Game focus their `h1` on mount (`tabIndex=-1`; Game once per round); after locking in, focus moves to the
+  "Locked in" card; Home moves focus to the invalid field. Lobby and Rules do not move focus on mount.
 - Live regions: Reveal and Results use a visually hidden `role="status"` that is empty on mount and filled one
   frame later so it is announced. Timer text is `role="timer"` with `aria-live="off"`; a separate sr-only status
   speaks only "10 seconds left", "5 seconds left", "Time is up" (and only while you have not locked in).
@@ -71,6 +72,13 @@ Not verified:
 - Error path of `submitMove` and `startGame` not exercised in the browser.
 - `prefers-reduced-motion` not toggled in the browser; contrast ratios not measured; no real touch device.
 - Join flow (entering a code) not exercised in the browser.
+
+## Prototype deviations
+
+- Join creates a room with 2 bots and Create with 3. The bot count is not adjustable in the UI (the spec
+  said 3-5, adjustable).
+- Each bot re-draws its strategy on every lock-in instead of keeping a stable behaviour.
+- The reveal auto-advances to the next round after 30 s (`revealAutoAdvanceMs` in `MockGameClient`).
 
 ## To replace later
 
