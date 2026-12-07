@@ -5,9 +5,39 @@
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  min-height: 100dvh;
   color: var(--color-text);
   font-family: system-ui, sans-serif;
+  background: linear-gradient(7deg, rgb(2 0 36) 21%, rgb(0 240 255 / 0.13) 49%, rgb(2 0 36) 83%), #020024;
+  /* Dark page with a glimpse of #00f0ff; the peak is dimmed so text stays readable. */
+  background-attachment: fixed;
+}
+
+/* Glass surface: translucent fill, blur, a neon edge and a light top highlight.
+   Lives in the components layer so utilities (border-neon, border-2, bg-neon/10, ...) override it. */
+@layer components {
+  .glass {
+    background: var(--glass-fill), var(--glass-tint);
+    border: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    backdrop-filter: blur(26px) saturate(190%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 -1px 0 rgb(255 255 255 / 0.04),
+      0 18px 40px -18px rgb(0 0 0 / 0.75);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass {
+      background: var(--glass-fill-solid);
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background: var(--glass-fill-solid);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -64,7 +94,7 @@ body {
 
 :root {
   --border-strong: oklch(15% 0 0 / 0.12);
-  --neon: oklch(80% 0.22 145);
+  --neon: #00f0ff;
   --success: oklch(70% 0.18 155);
   --warning: oklch(78% 0.18 75);
   --glass-bg: oklch(99% 0 0 / 0.55);
@@ -75,7 +105,7 @@ body {
 
 .dark {
   --border-strong: rgb(255 255 255 / 0.1);
-  --neon: oklch(80% 0.22 145);
+  --neon: #00f0ff;
   --success: oklch(70% 0.18 155);
   --warning: oklch(78% 0.18 75);
   --glass-bg: rgb(28 28 28 / 0.55);
@@ -97,13 +127,6 @@ body {
 
 @utility mask-b-fade {
     mask-image: linear-gradient(to bottom, black 60%, transparent);
-}
-
-@utility glass {
-    background: var(--glass-bg);
-    backdrop-filter: blur(20px) saturate(160%);
-    border: 1px solid var(--glass-border);
-    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px -24px rgb(0 0 0 / 0.45);
 }
 
 @utility glass-strong {

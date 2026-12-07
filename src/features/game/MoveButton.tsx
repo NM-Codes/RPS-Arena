@@ -22,10 +22,10 @@ export function MoveButton({ move, checked, focusable, disabled, onSelect, butto
       tabIndex={focusable ? 0 : -1}
       disabled={disabled}
       onClick={() => onSelect(move)}
-      className={`flex min-h-24 flex-col items-center justify-center gap-1 rounded-xl border-2 px-2 py-3 text-lg font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl border-2 px-2 py-3 text-lg font-semibold transition duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon disabled:cursor-not-allowed disabled:opacity-50 ${
         checked
-          ? 'border-accent bg-accent/15 text-text'
-          : 'border-muted/30 bg-surface text-text hover:border-muted'
+          ? 'glass border-neon bg-neon/15 text-text shadow-[0_0_24px_-6px_var(--color-neon)]'
+          : 'glass text-text motion-safe:hover:-translate-y-1 hover:border-neon'
       }`}
     >
       <span aria-hidden="true" className="text-4xl">
