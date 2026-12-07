@@ -14,5 +14,5 @@ export function useNow(intervalMs = 250): number {
 export function useCountdown(endsAt: number | null): number {
   const now = useNow(250)
   if (endsAt === null) return 0
-  return Math.max(0, Math.ceil((endsAt - Math.max(now, Date.now() - 250)) / 1000))
+  return Math.max(0, Math.ceil((endsAt - now) / 1000))
 }
