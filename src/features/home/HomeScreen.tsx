@@ -12,23 +12,32 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   const [nameError, setNameError] = useState('')
   const [codeError, setCodeError] = useState('')
 
-  function run(result: ReturnType<typeof client.createRoom>, kind: 'create' | 'join') {
-    if (result.ok) return
-    // Name problems belong to the name field; the rest to the code field.
-    const isCode = kind === 'join' && /code/i.test(result.error)
-    setNameError(isCode ? '' : result.error)
-    setCodeError(isCode ? result.error : '')
+  function fail(field: 'name' | 'code', error: string) {
+    setNameError(field === 'name' ? error : '')
+    setCodeError(field === 'code' ? error : '')
+    // Move focus so the error is never off-screen on small viewports.
+    document.getElementById(field === 'name' ? 'player-name' : 'room-code')?.focus()
   }
 
   function create(e: FormEvent) {
     e.preventDefault()
+    setNameError('')
     setCodeError('')
-    run(client.createRoom(name), 'create')
+    const result = client.createRoom(name)
+    if (!result.ok) fail('name', result.error)
   }
 
   function join(e: FormEvent) {
     e.preventDefault()
-    run(client.joinRoom(code, name), 'join')
+    setNameError('')
+    setCodeError('')
+    const result = client.joinRoom(code, name)
+    if (result.ok) return
+    // Attribute the error by field, not by message text. The client checks the
+    // name first, so a code problem only matters when the name is non-empty and
+    // the code is malformed (mirrors the client's 4 letters/digits rule).
+    const codeIsBad = !/^[A-Za-z0-9]{4}$/.test(code)
+    fail(name.trim() !== '' && codeIsBad ? 'code' : 'name', result.error)
   }
 
   return (
