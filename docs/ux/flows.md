@@ -20,7 +20,7 @@ Home -> Lobby -> Game (choose, lock in) -> Reveal -> (next round: Game ...) -> R
 
 ## Screens
 
-**Home** (`features/home`). Purpose: create a room (name) or join one (code + name). States: a "Connecting..."
+**Home** (`features/home`). Purpose: create a room (name) or join one (code + name). States: a "Connecting…"
 status while a create or join is pending (both buttons disabled); field errors shown under the field with
 `role="alert"`, `aria-invalid` and focus moved to the offending input; a notice region for messages that are not a
 field error (for example "You joined from another tab or device", shown when this tab was replaced).
@@ -51,8 +51,8 @@ modifier banner, timer, move picker, lock-in status dots. Deliberately no scores
 choice uncluttered; they are shown on the Reveal screen. States:
 - Choosing: "Lock in" disabled until a move is picked; hint text changes ("Locking in is final").
 - Locked: picker replaced by a "Locked in: X / Waiting for N players" card.
-- Timed out: picker and button disabled, heading "Time is up", hint says the round scores 0. In the browser
-  run the reveal followed so quickly that this state was not seen on screen.
+- Timed out: picker and button disabled, heading "Time is up", hint says the round scores 0. This state was seen only in the earlier mock-based
+  browser pass, not re-checked with the multiplayer server.
 - Submit error: `role="alert"` under the button (code path exists; not seen in the browser).
 - A player who dropped shows `away` in the lock-in dots (seen in the browser).
 
@@ -72,7 +72,7 @@ left or dropped gets a presence label next to their name.
 - The seat (room code, player id, token) is kept in `localStorage` under `rps-arena:session`. A reload resumes the
   same player: in a round the player is still in the same room with their move state (a locked-in move shows as
   "Locked in").
-- When the socket drops, the client shows `ConnectionBanner`: "Reconnecting..." with a "Leave room" button, above
+- When the socket drops, the client shows `ConnectionBanner`: "Reconnecting…" with a "Leave room" button, above
   the current screen (in the page flow, so it never covers content). It retries with backoff (0.5 s up to 8 s) and
   has no attempt cap; "Leave room" is the way out. On success the banner disappears and the screen is current again.
 - Other players see the dropped human as `Disconnected` in the lobby, and as `away` in the game dots and on Results.
@@ -101,9 +101,9 @@ a guest reload mid-round (same player, locked-in state kept, no "another tab" no
 Results (Winner badge, Play again for the host only), Play again back to the lobby on both sides; `Disconnected`
 (lobby) and `away` (game) after a guest closed its browser context; error mapping (Room not found, short code,
 Name already taken, Name is required, Game already started) with focus on the right field; second tab taking the
-seat (first tab shows the notice and stays on Home); `Reconnecting...` banner with "Leave room", recovery after the
+seat (first tab shows the notice and stays on Home); `Reconnecting…` banner with "Leave room", recovery after the
 socket was allowed again, and Leave room clearing the seat; Lobby, Round and Results at 375 px and 1280 px.
-Earlier (mock era): `npm run lint`, `npx tsc -b`, `npm run build`, `npm test`, keyboard lock-in, a timed-out round.
+Not re-run for multiplayer (results from the mock era): `npm run lint`, `npx tsc -b`, `npm run build`, `npm test`, keyboard lock-in, a timed-out round.
 
 Not verified:
 - No real screen-reader run (VoiceOver, NVDA, TalkBack). Live-region behaviour is by construction and the

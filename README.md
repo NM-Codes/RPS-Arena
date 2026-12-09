@@ -48,7 +48,12 @@ Requires Node.js and npm (Node 22.18+ if you run the smoke script).
 ```bash
 npm install
 npm run types        # once: generate worker-configuration.d.ts (wrangler types)
+npm run build        # once on a fresh clone: creates dist/, which wrangler dev needs (see below)
 ```
+
+`dist/` is gitignored, but `wrangler.jsonc` points `assets.directory` at `./dist`. On a fresh clone without it,
+`npm run dev:server` stops at start-up with "The directory specified by the "assets.directory" field ... does not
+exist" (checked in a copy of the repo without `dist/`). Building once creates the folder; during development Vite serves the UI.
 
 Multiplayer needs two processes, each in its own terminal:
 
@@ -58,8 +63,9 @@ npm run dev          # terminal 2: Vite on http://localhost:5173, open this one
 ```
 
 Vite proxies `/api` and `/ws` to `http://localhost:8787` and rewrites the `Origin` header so the Worker's strict
-same-origin check passes. To try a room with two players, open the app in two separate browser profiles or
-windows (the seat lives in `localStorage`, so two tabs of one profile count as the same player).
+same-origin check passes. To try a room with two players, open the app in two different browser profiles, or in
+one normal and one private/incognito window. The seat lives in `localStorage`, so two tabs or windows of the same
+profile are the same player (the second one takes the seat over and the first shows a notice).
 
 Scripts:
 
@@ -73,12 +79,18 @@ npm run lint           # oxlint
 npm run types          # wrangler types
 npm run build          # types + type-check (tsc -b) + production build
 npm run preview        # serve the production build locally
-npm run deploy         # build + wrangler deploy
-npm run deploy:preview # build + wrangler versions upload (a version, not promoted)
+npm run deploy         # build + wrangler deploy: PRODUCTION (see below)
+npm run deploy:preview # build + wrangler versions upload: uploads a version without deploying it
 ```
 
-`deploy` and `deploy:preview` are manual: nothing deploys automatically. The first deploy also applies the
-Durable Object migration `v1` (`new_sqlite_classes: ["Room"]`).
+Deploying is manual; nothing deploys automatically. **`npm run deploy` publishes to production
+(https://rps-arena.enem-dev.workers.dev) and applies the Durable Object migration `v1`
+(`new_sqlite_classes: ["Room"]`).** Run it only deliberately.
+
+`npm run deploy:preview` uploads a version without making it live. According to the Cloudflare docs, a version
+upload cannot apply Durable Object class lifecycle changes such as the creation in migration `v1`: those must go
+through `wrangler deploy`. So expect `deploy:preview` to be refused until `npm run deploy` has applied `v1` once.
+This was read from the docs and not run here.
 
 ## Known limitations
 
@@ -87,7 +99,11 @@ Durable Object migration `v1` (`new_sqlite_classes: ["Room"]`).
   Leave room.
 - A room lives in one Durable Object, so all its players are served from a single location; players far from it
   get higher latency.
-- A player who loses the connection keeps their seat for a while (shown as Disconnected in the lobby, `away` in a game).
+- A disconnected player still counts as a player: in the lobby the host can start a game with them (they show as
+  `away`). In the lobby their seat is released after 60 s of being disconnected (`LOBBY_GRACE_MS`). In a started
+  game it is kept until the room is cleaned up: 30 min with no connected human, or 1 h after the game finished.
+- On Home, a "Room not found" notice can stay visible after a later join fails with a different field error (known,
+  low-severity UI gap).
 - No accounts: the seat is a token in `localStorage`, so clearing it loses the seat.
 
 ## Tech stack
