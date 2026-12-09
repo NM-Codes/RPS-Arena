@@ -7,7 +7,7 @@ const inputClass =
   'min-h-11 w-full glass rounded-lg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon aria-[invalid=true]:border-danger'
 
 export function HomeScreen({ onRules }: { onRules: () => void }) {
-  const { client } = useGame()
+  const { state, client } = useGame()
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
   const [nameError, setNameError] = useState('')
@@ -59,6 +59,8 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     fail(result.error !== CONNECTION_ERROR && name.trim() !== '' && codeIsBad ? 'code' : 'name', result.error)
   }
 
+  const connecting = pending || (state.connection === 'connecting' && state.roomCode === '')
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 px-4 py-10 text-text">
       <header className="flex flex-col gap-3">
@@ -69,6 +71,19 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
           smallest crowd scores the most.
         </p>
       </header>
+
+      {/* Both regions are always mounted and start empty, so changes are announced. Reserved height avoids layout shift. */}
+      <div className="flex min-h-6 flex-col gap-2">
+        <p role="status" className="text-sm text-muted">
+          {connecting ? 'Connecting…' : ''}
+        </p>
+        <p
+          role="status"
+          className={state.notice ? 'glass rounded-lg px-4 py-3 text-sm text-text' : 'text-sm text-text'}
+        >
+          {state.notice}
+        </p>
+      </div>
 
       <form onSubmit={create} noValidate className="flex flex-col gap-4" aria-label="Create a room">
         <div className="flex flex-col gap-2">
@@ -92,7 +107,9 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
             </p>
           )}
         </div>
-        <Button type="submit">Create room</Button>
+        <Button type="submit" disabled={connecting}>
+          Create room
+        </Button>
       </form>
 
       <form
@@ -124,7 +141,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
             </p>
           )}
         </div>
-        <Button type="submit" variant="ghost">
+        <Button type="submit" variant="ghost" disabled={connecting}>
           Join room
         </Button>
       </form>

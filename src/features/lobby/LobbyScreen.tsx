@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { useGame } from "../../hooks/useGame";
-import { settle } from "../../lib/gameClient";
-
-const MIN_PLAYERS = 2;
+import { settle, type ClientResult } from "../../lib/gameClient";
+import { MAX_PLAYERS, MIN_PLAYERS } from "../../shared/constants";
+import { canAddBot, canStart as canStartGame, isHost } from "./rules";
 
 export function LobbyScreen() {
   const { state, client } = useGame();
   const [copyMessage, setCopyMessage] = useState("");
   const [startError, setStartError] = useState("");
   const [starting, setStarting] = useState(false);
+  const [botError, setBotError] = useState("");
+  const [botBusy, setBotBusy] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -19,7 +21,9 @@ export function LobbyScreen() {
     };
   }, []);
 
-  const canStart = state.players.length >= MIN_PLAYERS;
+  const host = isHost(state);
+  const canStart = canStartGame(state.players);
+  const addBotAllowed = canAddBot(state.players);
 
   async function copyCode() {
     try {
@@ -40,6 +44,15 @@ export function LobbyScreen() {
     if (!mounted.current) return;
     setStarting(false);
     setStartError(result.ok ? "" : result.error);
+  }
+
+  async function botAction(call: () => Promise<ClientResult>) {
+    if (botBusy) return;
+    setBotBusy(true);
+    const result = await settle(call);
+    if (!mounted.current) return;
+    setBotBusy(false);
+    setBotError(result.ok ? "" : result.error);
   }
 
   return (
@@ -89,7 +102,12 @@ export function LobbyScreen() {
               key={p.id}
               className="flex min-h-11 items-center gap-3 glass rounded-lg px-4 py-2"
             >
-              <span className="font-medium">{p.name}</span>
+              <span className="min-w-0 font-medium break-words">{p.name}</span>
+              {p.id === state.hostId && (
+                <span className="rounded-full border border-muted px-2 text-xs font-semibold text-text">
+                  Host
+                </span>
+              )}
               {p.id === state.youId && (
                 <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">
                   You
@@ -100,29 +118,74 @@ export function LobbyScreen() {
                   AI
                 </span>
               )}
+              {!p.connected && (
+                <span className="text-sm text-muted">Disconnected</span>
+              )}
+              {host && p.isBot && (
+                <Button
+                  variant="ghost"
+                  className="ml-auto px-3 text-sm"
+                  disabled={botBusy}
+                  aria-label={`Remove ${p.name}`}
+                  onClick={() => botAction(() => client.removeBot(p.id))}
+                >
+                  Remove
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       </section>
 
       <div className="flex flex-col gap-3">
-        <Button
-          onClick={start}
-          disabled={!canStart}
-          aria-describedby="start-hint"
-        >
-          Start game
-        </Button>
-        <p id="start-hint" className="text-sm text-muted">
-          {canStart
-            ? "Everyone in the list will play. Ready when you are."
-            : `At least ${MIN_PLAYERS} players are needed to start.`}
-        </p>
-        {startError && (
-          <p role="alert" className="text-sm text-danger">
-            {startError}
+        {host ? (
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => botAction(() => client.addBot())}
+              disabled={!addBotAllowed || botBusy}
+              aria-describedby="bot-hint"
+            >
+              Add bot
+            </Button>
+            <p id="bot-hint" className="text-sm text-muted">
+              {state.players.length >= MAX_PLAYERS
+                ? `The room is full (${MAX_PLAYERS} players).`
+                : addBotAllowed
+                  ? "Bots count as players and pick on their own."
+                  : "No more bot names are available."}
+            </p>
+            {botError && (
+              <p role="alert" className="text-sm text-danger">
+                {botError}
+              </p>
+            )}
+            <Button
+              onClick={start}
+              disabled={!canStart || starting}
+              aria-describedby="start-hint"
+            >
+              Start game
+            </Button>
+            <p id="start-hint" className="text-sm text-muted">
+              {canStart
+                ? "Everyone in the list will play. Ready when you are."
+                : `At least ${MIN_PLAYERS} players are needed to start.`}
+            </p>
+            {startError && (
+              <p role="alert" className="text-sm text-danger">
+                {startError}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="glass rounded-lg px-4 py-3 text-muted">
+            Waiting for the host to start
           </p>
         )}
+        <Button variant="ghost" onClick={() => client.leave()}>
+          Leave
+        </Button>
       </div>
     </main>
   );

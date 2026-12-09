@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import type { RoundResult } from '../../types/game'
 import { formatPoints, formatSigned } from '../../lib/format'
+import { presenceLabel } from '../../lib/presence'
 import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
 import { ScoresPanel } from './ScoresPanel'
@@ -74,6 +75,7 @@ function RevealContent({ result }: { result: RoundResult }) {
             {state.players.map((p) => {
               const move = result.moves[p.id] ?? null
               const you = p.id === state.youId
+              const presence = presenceLabel(p)
               return (
                 <li
                   key={p.id}
@@ -91,6 +93,7 @@ function RevealContent({ result }: { result: RoundResult }) {
                         AI
                       </span>
                     )}
+                    {presence && <span className="text-sm text-muted">{presence}</span>}
                     <span className="text-sm text-muted">{move ? MOVE_META[move].label : 'Did not play'}</span>
                   </span>
                   <span className="font-mono tabular-nums">{formatPoints(result.points[p.id] ?? 0)}</span>
