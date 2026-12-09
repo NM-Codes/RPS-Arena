@@ -3,7 +3,7 @@ import { newRoom, nextDueAt, step, tick, viewFor } from '../src/shared/engine'
 import type { Action, Ctx, Room as RoomState } from '../src/shared/engine'
 import { parseClientMessage } from '../src/shared/protocol'
 import type { ClientMessage, ServerMessage } from '../src/shared/protocol'
-import { isWebSocketUpgrade, randomToken, readFrame, safeEqual, toAction } from './lib'
+import { ghostSeatIds, isWebSocketUpgrade, randomToken, readFrame, safeEqual, toAction } from './lib'
 
 /** Per-socket data that survives hibernation. playerId is null until join/resume succeeds. */
 type Attachment = { playerId: string | null }
@@ -31,6 +31,7 @@ export class Room extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       this.room = (await ctx.storage.get<RoomState>('room')) ?? null
       this.tokens = (await ctx.storage.get<Record<string, string>>('tokens')) ?? {}
+      await this.dropGhostSeats()
     })
   }
 
@@ -110,7 +111,6 @@ export class Room extends DurableObject<Env> {
       return
     }
     await this.advanceTime()
-    if (this.isOpen()) this.broadcast()
   }
 
   // ---------- message handlers ----------
@@ -199,13 +199,43 @@ export class Room extends DurableObject<Env> {
     return undefined
   }
 
-  /** Applies every time event due now; stores and reschedules if anything changed. */
+  /**
+   * Applies every time event due now. If anything changed it stores, reschedules and broadcasts
+   * here, because callers may return without broadcasting (e.g. a rejected join) and the alarm that
+   * would have announced these events has just been replaced.
+   */
   private async advanceTime(): Promise<void> {
     if (this.room === null) return
     const before = this.room
     this.room = tick(before, this.makeCtx())
-    if (this.room !== before) await this.commit()
-    else await this.scheduleAlarm()
+    if (this.room === before) {
+      await this.scheduleAlarm()
+      return
+    }
+    await this.commit()
+    this.broadcast()
+  }
+
+  /**
+   * After a restart (deploy, crash) every socket is gone and webSocketClose is not guaranteed to
+   * run, so seats can still say connected. Disconnect each connected human seat that no listed
+   * socket is attached to. After a normal hibernation wake the sockets are still listed: no-op.
+   */
+  private async dropGhostSeats(): Promise<void> {
+    if (this.room === null || this.room.closed) return
+    const attached = new Set<string>()
+    for (const ws of this.ctx.getWebSockets()) {
+      const id = attachmentOf(ws).playerId
+      if (id !== null) attached.add(id)
+    }
+    const ghosts = ghostSeatIds(this.room, attached)
+    if (ghosts.length === 0) return
+    const ctx = this.makeCtx()
+    let room = this.room
+    for (const playerId of ghosts) room = step(room, { type: 'disconnect', playerId }, ctx).room
+    this.room = tick(room, ctx)
+    await this.commit()
+    this.broadcast()
   }
 
   /** Stores the room, or shuts it down for good when it has closed. */
@@ -226,6 +256,8 @@ export class Room extends DurableObject<Env> {
 
   private async scheduleAlarm(): Promise<void> {
     const due = this.room === null ? null : nextDueAt(this.room)
+    const current = await this.ctx.storage.getAlarm()
+    if (due === current) return
     if (due === null) await this.ctx.storage.deleteAlarm()
     else await this.ctx.storage.setAlarm(due)
   }

@@ -1,6 +1,6 @@
 // Pure helpers for the Worker entry and the Room Durable Object.
 // No Cloudflare imports, so they run under plain Vitest.
-import type { Action } from '../src/shared/engine'
+import type { Action, Room } from '../src/shared/engine'
 import type { ClientMessage } from '../src/shared/protocol'
 import { normalizeCode } from '../src/shared/roomCode'
 
@@ -92,4 +92,11 @@ export function safeEqual(a: string, b: string): boolean {
   const length = Math.max(x.length, y.length)
   for (let i = 0; i < length; i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0)
   return diff === 0
+}
+
+/** Human seats the engine thinks are connected but no live socket is attached to. */
+export function ghostSeatIds(room: Room, attachedIds: ReadonlySet<string>): string[] {
+  return room.seats
+    .filter((s) => !s.isBot && !s.left && s.connected && !attachedIds.has(s.id))
+    .map((s) => s.id)
 }

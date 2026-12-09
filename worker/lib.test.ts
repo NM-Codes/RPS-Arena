@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { newRoom, nextDueAt, step } from '../src/shared/engine'
 import {
-  isSameOrigin, isWebSocketUpgrade, MAX_FRAME_BYTES, parseRoute, randomToken, readFrame, safeEqual, toAction,
+  ghostSeatIds, isSameOrigin, isWebSocketUpgrade, MAX_FRAME_BYTES, parseRoute, randomToken, readFrame, safeEqual, toAction,
 } from './lib'
 
 describe('parseRoute', () => {
@@ -108,5 +109,36 @@ describe('randomToken and safeEqual', () => {
     expect(safeEqual('abc', 'abd')).toBe(false)
     expect(safeEqual('abc', 'ab')).toBe(false)
     expect(safeEqual('', '')).toBe(true)
+  })
+})
+
+describe('ghostSeatIds', () => {
+  const ctx = { now: 1000, rng: () => 0.5 }
+  function lobbyWith(...names: string[]) {
+    let room = newRoom('ABCD', ctx)
+    names.forEach((name, i) => {
+      room = step(room, { type: 'join', playerId: `p${i + 1}`, name }, ctx).room
+    })
+    return step(room, { type: 'addBot', by: 'p1' }, ctx).room
+  }
+
+  it('is empty when every connected human has a socket (normal hibernation wake)', () => {
+    expect(ghostSeatIds(lobbyWith('Ann', 'Ben'), new Set(['p1', 'p2']))).toEqual([])
+  })
+  it('lists connected humans without a socket, never bots', () => {
+    expect(ghostSeatIds(lobbyWith('Ann', 'Ben'), new Set(['p2']))).toEqual(['p1'])
+    expect(ghostSeatIds(lobbyWith('Ann', 'Ben'), new Set())).toEqual(['p1', 'p2'])
+  })
+  it('skips seats already disconnected', () => {
+    const room = step(lobbyWith('Ann', 'Ben'), { type: 'disconnect', playerId: 'p2' }, ctx).room
+    expect(ghostSeatIds(room, new Set(['p1']))).toEqual([])
+  })
+  it('disconnecting the ghosts after a restart schedules grace and cleanup again', () => {
+    let room = lobbyWith('Ann', 'Ben')
+    expect(room.cleanupAt).toBeNull()
+    for (const playerId of ghostSeatIds(room, new Set())) room = step(room, { type: 'disconnect', playerId }, ctx).room
+    expect(room.hostId).toBeNull()
+    expect(room.cleanupAt).not.toBeNull()
+    expect(nextDueAt(room)).not.toBeNull()
   })
 })
