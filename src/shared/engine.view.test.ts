@@ -33,14 +33,13 @@ const started = (humans = 2, bots = 0) => run(lobby(humans, bots), { type: 'star
 const submit = (room: Room, by: string, move: Move, now: number) => run(room, { type: 'submitMove', by, move }, now)
 
 describe('viewFor: choosing', () => {
-  it('shows only the viewer\'s own move and no moves key', () => {
+  it('shows the viewer\'s own move and no moves key', () => {
     let room = started(3)
     room = submit(room, 'p1', 'rock', START + 1)
     room = submit(room, 'p2', 'paper', START + 2)
     const a = viewFor(room, 'p1')
     expect(JSON.stringify(a)).not.toContain('"moves"')
     expect(a.myMove).toBe('rock')
-    expect(JSON.stringify(a)).not.toContain('paper')
     expect(a.players.map((p) => p.hasLocked)).toEqual([true, true, false])
     expect(viewFor(room, 'p2').myMove).toBe('paper')
     expect(viewFor(room, 'p3').myMove).toBeNull()
@@ -49,19 +48,51 @@ describe('viewFor: choosing', () => {
     expect(a.endsAt).toBe(room.endsAt)
   })
 
-  it('never leaks bot plans or locked bot moves', () => {
-    let room = started(1, 1)
+  it('is byte-identical for rooms that differ only in another player\'s locked move', () => {
+    const base = submit(started(3), 'p1', 'rock', START + 1)
+    const withPaper = submit(base, 'p2', 'paper', START + 2)
+    const withScissors = submit(base, 'p2', 'scissors', START + 2)
+    expect(withPaper.phase).toBe('choosing')
+    expect(withPaper.moves.p2).not.toBe(withScissors.moves.p2)
+    for (const viewer of ['p1', 'p3', 'nobody']) {
+      expect(JSON.stringify(viewFor(withPaper, viewer))).toBe(JSON.stringify(viewFor(withScissors, viewer)))
+    }
+  })
+
+  it('is byte-identical for rooms that differ only in pending bot plans (moves and times)', () => {
+    const room = started(1, 2)
+    expect(Object.keys(room.botPlan)).toEqual(['bot-1', 'bot-2'])
+    const other = (m: Move): Move => (m === 'rock' ? 'paper' : 'rock')
+    const variant: Room = {
+      ...room,
+      botPlan: Object.fromEntries(
+        Object.entries(room.botPlan).map(([id, plan]) => [id, { at: plan.at + 1234, move: other(plan.move) }]),
+      ),
+    }
+    const view = JSON.stringify(viewFor(room, 'p1'))
+    expect(view).not.toContain('botPlan')
+    expect(view).toBe(JSON.stringify(viewFor(variant, 'p1')))
+    expect(viewFor(room, 'p1').players.find((p) => p.id === 'bot-1')?.hasLocked).toBe(false)
+  })
+
+  it('shows only hasLocked for a bot that has locked, never its move', () => {
+    const room = started(2, 1)
     const plan = room.botPlan['bot-1']
     expect(plan).toBeDefined()
-    const before = JSON.stringify(viewFor(room, 'p1'))
-    expect(before).not.toContain('botPlan')
-    expect(viewFor(room, 'p1').players.find((p) => p.id === 'bot-1')?.hasLocked).toBe(false)
-    room = tick(room, ctx(plan.at))
-    const v = viewFor(room, 'p1')
-    expect(v.players.find((p) => p.id === 'bot-1')?.hasLocked).toBe(true)
-    expect(v.myMove).toBeNull()
-    expect(JSON.stringify(v)).not.toContain('"moves"')
-    expect(viewFor(room, 'bot-1').myMove).toBe(plan.move) // only the bot's own seat id would see it
+    const otherMove: Move = plan.move === 'rock' ? 'paper' : 'rock'
+    const variant: Room = { ...room, botPlan: { ...room.botPlan, 'bot-1': { ...plan, move: otherMove } } }
+    const a = tick(room, ctx(plan.at))
+    const b = tick(variant, ctx(plan.at))
+    expect(a.phase).toBe('choosing')
+    expect(a.moves['bot-1']).toBe(plan.move)
+    expect(b.moves['bot-1']).toBe(otherMove)
+    for (const viewer of ['p1', 'p2']) {
+      const v = viewFor(a, viewer)
+      expect(v.players.find((p) => p.id === 'bot-1')?.hasLocked).toBe(true)
+      expect(v.myMove).toBeNull()
+      expect(JSON.stringify(v)).toBe(JSON.stringify(viewFor(b, viewer)))
+    }
+    expect(viewFor(a, 'bot-1').myMove).toBe(plan.move) // only the bot's own seat id would see it
   })
 
   it('does not mutate the room', () => {

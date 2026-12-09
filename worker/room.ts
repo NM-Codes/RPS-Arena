@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { newRoom, nextDueAt, step, tick, viewFor } from '../src/shared/engine'
 import type { Action, Ctx, Room as RoomState } from '../src/shared/engine'
-import { ROOM_NOT_FOUND } from '../src/shared/errors'
+import { INVALID_SESSION, JOIN_FIRST, ROOM_CLOSED, ROOM_NOT_FOUND } from '../src/shared/errors'
 import { parseClientMessage } from '../src/shared/protocol'
 import type { ClientMessage, ServerMessage } from '../src/shared/protocol'
 import { ghostSeatIds, isWebSocketUpgrade, randomToken, readFrame, safeEqual, toAction } from './lib'
@@ -77,7 +77,7 @@ export class Room extends DurableObject<Env> {
     if (playerId === null) {
       if (msg.type === 'join') await this.handleJoin(ws, msg)
       else if (msg.type === 'resume') await this.handleResume(ws, msg)
-      else await this.fail(ws, 'Join the room first')
+      else await this.fail(ws, JOIN_FIRST)
       return
     }
     if (msg.type === 'join' || msg.type === 'resume') {
@@ -135,7 +135,7 @@ export class Room extends DurableObject<Env> {
   private async handleResume(ws: WebSocket, msg: Extract<ClientMessage, { type: 'resume' }>): Promise<void> {
     const expected = Object.hasOwn(this.tokens, msg.playerId) ? this.tokens[msg.playerId] : null
     if (expected === null || !safeEqual(expected, msg.token)) {
-      await this.fail(ws, 'Invalid session')
+      await this.fail(ws, INVALID_SESSION)
       return
     }
     const error = await this.apply({ type: 'reconnect', playerId: msg.playerId })
@@ -267,8 +267,8 @@ export class Room extends DurableObject<Env> {
   private async shutdown(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) {
       ws.serializeAttachment({ playerId: null } satisfies Attachment)
-      send(ws, { type: 'error', message: 'Room closed' })
-      closeQuietly(ws, CLOSE_NORMAL, 'Room closed')
+      send(ws, { type: 'error', message: ROOM_CLOSED })
+      closeQuietly(ws, CLOSE_NORMAL, ROOM_CLOSED)
     }
     this.room = null
     this.tokens = {}

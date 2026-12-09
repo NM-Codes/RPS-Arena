@@ -4,6 +4,10 @@ export const ROOM_FULL = 'Room is full'
 export const GAME_STARTED = 'Game already started'
 export const NAME_TAKEN = 'Name already taken'
 export const INVALID_CODE = 'Enter a 4-character room code'
+export const ROOM_CLOSED = 'Room closed'
+export const INVALID_SESSION = 'Invalid session'
+export const JOIN_FIRST = 'Join the room first'
+export const HOST_ONLY = 'Only the host can do that'
 /** MockGameClient's own wording for a malformed code (unit tests only). */
 export const MOCK_INVALID_CODE = 'Room code must be 4 letters or digits'
 

@@ -1,5 +1,5 @@
 import { BOT_STRATEGIES } from './bots'
-import { GAME_STARTED, NAME_TAKEN, ROOM_FULL } from './errors'
+import { GAME_STARTED, HOST_ONLY, NAME_TAKEN, ROOM_FULL } from './errors'
 import {
   BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_GRACE_MS,
   MAX_PLAYERS, MIN_PLAYERS, REVEAL_MS, ROUND_MS,
@@ -117,10 +117,15 @@ function recomputeCleanup(room: Room, now: number): Room {
   return { ...room, emptySince, cleanupAt: deadlines.length > 0 ? Math.min(...deadlines) : null }
 }
 
-// Keep a current connected host; otherwise the earliest-joined connected human, or null.
+// The creator keeps the host role while their seat is in the room (spec: "Host role"). It passes
+// to the earliest-joined connected human only when the host is gone: the seat was removed (lobby
+// Leave or the 60 s lobby grace), the host left a started game, or the host is disconnected in
+// 'finished'. A host who disconnects in 'lobby', 'choosing' or 'reveal' intentionally keeps the role
+// and has it back on reconnect; only a finished-phase disconnect hands it over. hostId is null when
+// a handover is due and no human is connected; the next connected human (join or reconnect) fills it.
 function recomputeHost(room: Room): Room {
   const current = findSeat(room, room.hostId ?? '')
-  if (current && isConnectedHuman(current)) return room
+  if (current && !current.left && (current.connected || room.phase !== 'finished')) return room
   const next = room.seats
     .filter(isConnectedHuman)
     .reduce<Seat | null>((best, s) => (best === null || s.joinedAt < best.joinedAt ? s : best), null)
@@ -244,7 +249,7 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       return { room: settle(maybeRevealEarly(recomputeHost(marked), now), now) }
     }
     case 'addBot': {
-      if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
+      if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
       if (room.seats.length >= MAX_PLAYERS) return fail(room, ROOM_FULL)
       const name = BOT_NAMES.find((n) => !room.seats.some((s) => sameName(s.name, n)))
@@ -256,13 +261,13 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       return { room: settle({ ...room, seats: [...room.seats, bot] }, now) }
     }
     case 'removeBot': {
-      if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
+      if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
       if (!room.seats.some((s) => s.id === action.botId && s.isBot)) return fail(room, 'Bot not found')
       return { room: settle({ ...room, seats: room.seats.filter((s) => s.id !== action.botId) }, now) }
     }
     case 'start': {
-      if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
+      if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
       if (room.seats.length < MIN_PLAYERS) return fail(room, 'At least 2 players are needed')
       const fresh: Room = {
@@ -290,7 +295,7 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       return { room: settle(advance(room, ctx), now) }
     }
     case 'playAgain': {
-      if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
+      if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'finished') return fail(room, 'Game is not finished')
       // Left seats go; disconnected humans keep their seat and the lobby grace runs from disconnectedAt.
       const lobby: Room = {

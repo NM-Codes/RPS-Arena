@@ -1,7 +1,7 @@
 import type { ClientMessage, ServerMessage } from '../shared/protocol'
 import { TOTAL_ROUNDS } from '../shared/modifiers'
 import { normalizeCode } from '../shared/roomCode'
-import { INVALID_CODE } from '../shared/errors'
+import { INVALID_CODE, ROOM_CLOSED } from '../shared/errors'
 import { validateName } from '../shared/validation'
 import type { GameState, GameView, Move } from '../types/game'
 import { CONNECTION_ERROR, type ClientResult, type GameClient } from './gameClient'
@@ -366,7 +366,7 @@ export class WebSocketGameClient implements GameClient {
         if (resuming) {
           this.endSession(ROOM_GONE_NOTICE, true)
         } else if (this.session !== null && this.ready) {
-          this.endSession(message.message === 'Room closed' ? ROOM_GONE_NOTICE : message.message, true)
+          this.endSession(message.message === ROOM_CLOSED ? ROOM_GONE_NOTICE : message.message, true)
         } else {
           // Before joined (e.g. "Room not found"): nothing stored yet.
           this.endSession(message.message, false)

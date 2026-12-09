@@ -149,13 +149,23 @@ describe('engine lobby', () => {
     expect(room.hostId).toBe('p3')
   })
 
-  it('host disconnecting hands over, and hostId is null when no human is connected', () => {
+  it('host disconnecting in the lobby keeps the role (spec: held by the creator)', () => {
     let room = lobby('Ann', 'Bob')
     room = run(room, { type: 'disconnect', playerId: 'p1' })
-    expect(room.hostId).toBe('p2')
+    expect(room.hostId).toBe('p1')
+    expect(step(room, { type: 'addBot', by: 'p2' }, ctx()).error).toBe('Only the host can do that')
     room = run(room, { type: 'disconnect', playerId: 'p2' }, 9000)
-    expect(room.hostId).toBeNull()
+    expect(room.hostId).toBe('p1')
     expect(room.cleanupAt).toBe(9000 + EMPTY_ROOM_MS)
+  })
+
+  it('host leaving the lobby while nobody else is connected leaves hostId null until a human connects', () => {
+    let room = lobby('Ann', 'Bob')
+    room = run(room, { type: 'disconnect', playerId: 'p2' })
+    room = run(room, { type: 'leave', playerId: 'p1' })
+    expect(room.hostId).toBeNull()
+    room = run(room, { type: 'reconnect', playerId: 'p2' })
+    expect(room.hostId).toBe('p2')
   })
 
   it('bots are never host', () => {
@@ -164,20 +174,21 @@ describe('engine lobby', () => {
     expect(room.hostId).toBeNull()
   })
 
-  it('reconnect restores the seat and fills a null host', () => {
+  it('reconnect restores the seat and the host keeps the role', () => {
     let room = run(lobby('Ann'), { type: 'disconnect', playerId: 'p1' }, 2000)
-    expect(room.hostId).toBeNull()
+    expect(room.hostId).toBe('p1')
     room = run(room, { type: 'reconnect', playerId: 'p1' }, 3000)
     expect(room.seats[0]).toMatchObject({ connected: true, disconnectedAt: null })
     expect(room.hostId).toBe('p1')
     expect(room.cleanupAt).toBeNull()
   })
 
-  it('reconnect does not steal the host role', () => {
+  it('a host who reloads (disconnect then reconnect) is still the host', () => {
     let room = lobby('Ann', 'Bob')
     room = run(room, { type: 'disconnect', playerId: 'p1' })
     room = run(room, { type: 'reconnect', playerId: 'p1' })
-    expect(room.hostId).toBe('p2')
+    expect(room.hostId).toBe('p1')
+    expect(step(room, { type: 'addBot', by: 'p1' }, ctx()).error).toBeUndefined()
   })
 
   it('reconnect with an unknown id errors', () => {

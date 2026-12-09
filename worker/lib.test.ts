@@ -137,7 +137,7 @@ describe('ghostSeatIds', () => {
     let room = lobbyWith('Ann', 'Ben')
     expect(room.cleanupAt).toBeNull()
     for (const playerId of ghostSeatIds(room, new Set())) room = step(room, { type: 'disconnect', playerId }, ctx).room
-    expect(room.hostId).toBeNull()
+    expect(room.hostId).toBe('p1') // a lobby disconnect keeps the host role; the grace decides
     expect(room.cleanupAt).not.toBeNull()
     expect(nextDueAt(room)).not.toBeNull()
   })

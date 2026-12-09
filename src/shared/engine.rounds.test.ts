@@ -329,7 +329,7 @@ describe('engine disconnect and leave mid-game', () => {
     let room = game(3)
     room = submit(room, 'p1', 'rock', START + 1)
     room = run(room, { type: 'disconnect', playerId: 'p1' }, START + 2)
-    expect(room.hostId).toBe('p2')
+    expect(room.hostId).toBe('p1') // a mid-game disconnect keeps the host role
     room = submit(room, 'p2', 'scissors', START + 3)
     room = submit(room, 'p3', 'scissors', START + 4)
     expect(room.phase).toBe('reveal')
@@ -377,12 +377,49 @@ describe('engine disconnect and leave mid-game', () => {
   it('a room with only bots connected still reveals by timer and finishes', () => {
     let room = game(1, 2)
     room = run(room, { type: 'disconnect', playerId: 'p1' }, START + 1)
-    expect(room.hostId).toBeNull()
+    expect(room.hostId).toBe('p1')
     room = runUntil(room, START + 20 * 60_000)
     expect(room.phase).toBe('finished')
+    expect(room.hostId).toBeNull() // finished with the host disconnected and no human to take over
     expect(room.history).toHaveLength(TOTAL_ROUNDS)
     expect(room.history.every((r) => r.moves.p1 === null)).toBe(true)
     expect(room.winnerIds.length).toBeGreaterThan(0)
+  })
+})
+
+describe('engine host role in a started game', () => {
+  it('a host disconnect during choosing and reveal keeps the role; reconnect resumes it', () => {
+    let room = game(3)
+    room = run(room, { type: 'disconnect', playerId: 'p1' }, START + 1)
+    expect(room.hostId).toBe('p1')
+    room = submit(room, 'p2', 'rock', START + 2)
+    room = submit(room, 'p3', 'paper', START + 3)
+    expect(room.phase).toBe('reveal')
+    expect(room.hostId).toBe('p1')
+    room = run(room, { type: 'reconnect', playerId: 'p1' }, START + 4)
+    expect(room.hostId).toBe('p1')
+  })
+
+  it('the game finishing while the host is disconnected hands over to the longest-seated connected human', () => {
+    let room = game(3)
+    room = run(room, { type: 'disconnect', playerId: 'p1' }, START + 1)
+    room = runUntil(room, START + 20 * 60_000)
+    expect(room.phase).toBe('finished')
+    expect(room.hostId).toBe('p2')
+    room = run(room, { type: 'reconnect', playerId: 'p1' }, START + 20 * 60_000 + 1)
+    expect(room.hostId).toBe('p2')
+    expect(err(room, { type: 'playAgain', by: 'p1' }, START + 20 * 60_000 + 2)).toBe('Only the host can do that')
+    expect(run(room, { type: 'playAgain', by: 'p2' }, START + 20 * 60_000 + 2).phase).toBe('lobby')
+  })
+
+  it('a host disconnect in finished hands over to the longest-seated connected human', () => {
+    let room = runUntil(game(3), START + 20 * 60_000)
+    expect(room.phase).toBe('finished')
+    expect(room.hostId).toBe('p1')
+    room = run(room, { type: 'disconnect', playerId: 'p2' }, START + 20 * 60_000 + 1)
+    expect(room.hostId).toBe('p1') // a non-host disconnect changes nothing
+    room = run(room, { type: 'disconnect', playerId: 'p1' }, START + 20 * 60_000 + 2)
+    expect(room.hostId).toBe('p3')
   })
 })
 
@@ -425,9 +462,9 @@ describe('engine lobby grace', () => {
     room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     room = run(room, { type: 'join', playerId: 'p2', name: 'Bob' }, 2)
     room = run(room, { type: 'disconnect', playerId: 'p1' }, 5000)
-    expect(room.hostId).toBe('p2')
+    expect(room.hostId).toBe('p1')
     expect(nextDueAt(room)).toBe(5000 + LOBBY_GRACE_MS)
-    expect(tick(room, ctx(5000 + LOBBY_GRACE_MS - 1)).seats).toHaveLength(2)
+    expect(tick(room, ctx(5000 + LOBBY_GRACE_MS - 1)).hostId).toBe('p1')
     room = tick(room, ctx(5000 + LOBBY_GRACE_MS))
     expect(room.seats.map((s) => s.id)).toEqual(['p2'])
     expect(room.hostId).toBe('p2')
