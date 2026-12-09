@@ -37,6 +37,7 @@ export const REPLACED_NOTICE = 'You joined from another tab or device'
 export const ROOM_GONE_NOTICE = 'That room is no longer available'
 export const INVALID_CODE = 'Enter a 4-character room code'
 const CREATE_FAILED = 'Could not create a room, try again'
+export const ALREADY_IN_ROOM = 'Already in a room'
 
 export const PING_INTERVAL_MS = 25_000
 export const REQUEST_TIMEOUT_MS = 10_000
@@ -157,6 +158,7 @@ export class WebSocketGameClient implements GameClient {
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempt = 0
+  private disposed = false
 
   constructor(options: WebSocketGameClientOptions) {
     this.createSocket = options.createSocket
@@ -189,6 +191,8 @@ export class WebSocketGameClient implements GameClient {
     const valid = validateName(name)
     if ('error' in valid) return fail(valid.error)
 
+    // Something else may happen while the fetch is in flight (a join, a resume, leave, dispose).
+    const sessionBefore = this.session
     let code: string | null
     try {
       const response = await this.fetchFn(`${this.origin}/api/create`, { method: 'POST' })
@@ -201,6 +205,8 @@ export class WebSocketGameClient implements GameClient {
       return fail(CONNECTION_ERROR)
     }
     if (code === null) return fail(CREATE_FAILED)
+    if (this.disposed) return fail(CONNECTION_ERROR)
+    if (this.session !== sessionBefore) return fail(ALREADY_IN_ROOM)
     return this.join(code, valid.name)
   }
 
@@ -209,6 +215,7 @@ export class WebSocketGameClient implements GameClient {
     if ('error' in valid) return fail(valid.error)
     const normalized = normalizeCode(code.trim())
     if (normalized === null) return fail(INVALID_CODE)
+    if (this.disposed) return fail(CONNECTION_ERROR)
     return this.join(normalized, valid.name)
   }
 
@@ -236,6 +243,17 @@ export class WebSocketGameClient implements GameClient {
     void this.request({ type: 'playAgain' })
   }
 
+  /**
+   * Stops this instance for good: closes the socket and cancels timers, but keeps the stored seat
+   * (the next instance resumes it). Idempotent. Used when Vite HMR replaces the module.
+   */
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.session = null
+    this.teardown(CONNECTION_LOST)
+  }
+
   leave(): void {
     const socket = this.socket
     if (socket !== null && this.ready && socket.readyState === OPEN) {
@@ -256,15 +274,18 @@ export class WebSocketGameClient implements GameClient {
     const reusable =
       this.socket !== null && this.socketCode === code && !this.ready && this.session === null
     if (!reusable) {
+      // Switching rooms: drop the old room's view too, so a failed join does not leave the UI on a
+      // dead room with no socket.
       this.teardown(CONNECTION_LOST)
       this.session = null
-      this.setState(this.state.notice === '' ? this.state : { ...this.state, notice: '' })
+      this.setState(EMPTY_STATE)
       this.openSocket(code)
     }
     return this.sendRequest({ type: 'join', name }, true)
   }
 
   private openSocket(code: string): void {
+    if (this.disposed) return
     let socket: SocketLike
     try {
       socket = this.createSocket(`${this.wsOrigin()}/ws/${code}`)
@@ -455,6 +476,8 @@ export class WebSocketGameClient implements GameClient {
     if (entry === undefined) return
     this.pending.delete(reqId)
     clearTimeout(entry.timer)
+    // A join still waiting for the socket to open must not go out after its promise gave up.
+    this.outbox = this.outbox.filter((message) => message.reqId !== reqId)
     entry.resolve(result)
   }
 

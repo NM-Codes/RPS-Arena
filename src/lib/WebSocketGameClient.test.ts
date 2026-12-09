@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameView } from '../types/game'
 import { CONNECTION_ERROR } from './gameClient'
 import {
+  ALREADY_IN_ROOM,
   CONNECTION_LOST,
   PING_INTERVAL_MS,
   REPLACED_NOTICE,
@@ -463,5 +464,91 @@ describe('WebSocketGameClient: sessions and reconnect', () => {
     socket.receive({ type: 'error', message: 'Room closed' })
     expect(storage.getItem(SESSION_KEY)).toBeNull()
     expect(client.getState()).toMatchObject({ roomCode: '', notice: ROOM_GONE_NOTICE })
+  })
+})
+
+describe('WebSocketGameClient: switching rooms and teardown', () => {
+  it('joining another room resets to the empty state and ignores the old socket afterwards', async () => {
+    const { client, socket, sockets } = await joined()
+    const result = client.joinRoom('WXYZ', 'Ann')
+    expect(socket.closed).not.toBeNull()
+    expect(client.getState()).toMatchObject({ roomCode: '', players: [], connection: 'connected' })
+    // Late frames and the close of the torn-down socket change nothing.
+    socket.receive({ type: 'state', state: view({ round: 3 }), serverNow: 1_000_000 })
+    socket.receive({ type: 'error', message: 'Room closed' })
+    socket.serverClose(1006)
+    vi.advanceTimersByTime(60_000)
+    expect(client.getState()).toMatchObject({ roomCode: '', notice: '' })
+    expect(sockets).toHaveLength(2)
+    // The new room's join failed on timeout (never opened); UI is not stuck on the old room.
+    expect(await result).toEqual({ ok: false, error: CONNECTION_ERROR })
+  })
+
+  it('createRoom while a socket is connecting ignores that socket afterwards', async () => {
+    const { client, sockets } = setup()
+    void client.joinRoom('ZZZZ', 'Ann')
+    const old = sockets[0]
+    const created = client.createRoom('Ann')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sockets).toHaveLength(2)
+    old.open()
+    old.receive({ type: 'joined', playerId: 'x', token: 'y' })
+    old.receive({ type: 'state', state: view({ roomCode: 'ZZZZ' }), serverNow: 1_000_000 })
+    expect(old.sent).toEqual([])
+    expect(client.getState().roomCode).toBe('')
+    const fresh = sockets[1]
+    fresh.open()
+    fresh.receive({ type: 'joined', playerId: 'p1', token: 't1' })
+    fresh.receive({ type: 'ack', reqId: fresh.last().reqId })
+    expect(await created).toEqual({ ok: true })
+  })
+
+  it('createRoom gives up if a session became active while /api/create was in flight', async () => {
+    let release: (r: Response) => void = () => {}
+    const slow = vi.fn(() => new Promise<Response>((r) => (release = r))) as unknown as typeof fetch
+    const { client, sockets } = setup({ fetchFn: slow })
+    const created = client.createRoom('Ann')
+    const join = client.joinRoom('ABCD', 'Ann')
+    const socket = sockets[0]
+    socket.open()
+    socket.receive({ type: 'joined', playerId: 'p1', token: 't1' })
+    socket.receive({ type: 'ack', reqId: socket.last().reqId })
+    expect(await join).toEqual({ ok: true })
+    release(new Response(JSON.stringify({ code: 'WXYZ' }), { status: 200 }))
+    expect(await created).toEqual({ ok: false, error: ALREADY_IN_ROOM })
+    expect(sockets).toHaveLength(1)
+    expect(socket.closed).toBeNull()
+  })
+
+  it('a join that timed out before the socket opened is never sent', async () => {
+    const { client, latest } = setup()
+    const result = client.joinRoom('ABCD', 'Ann')
+    vi.advanceTimersByTime(REQUEST_TIMEOUT_MS)
+    expect(await result).toEqual({ ok: false, error: CONNECTION_ERROR })
+    latest().open()
+    expect(latest().messages()).toEqual([])
+  })
+
+  it('leave() during a pending reconnect opens no new socket', async () => {
+    const { client, socket, sockets, storage } = await joined()
+    socket.serverClose(1006)
+    expect(client.getState().connection).toBe('reconnecting')
+    client.leave()
+    vi.advanceTimersByTime(60_000)
+    expect(sockets).toHaveLength(1)
+    expect(storage.getItem(SESSION_KEY)).toBeNull()
+    expect(client.getState()).toMatchObject({ roomCode: '', connection: 'connected' })
+  })
+
+  it('dispose() closes the socket, keeps the stored seat, is idempotent and stops reconnects', async () => {
+    const { client, socket, sockets, storage } = await joined()
+    client.dispose()
+    client.dispose()
+    expect(socket.closed).not.toBeNull()
+    socket.serverClose(1006)
+    vi.advanceTimersByTime(60_000)
+    expect(sockets).toHaveLength(1)
+    expect(JSON.parse(storage.getItem(SESSION_KEY)!)).toEqual(SESSION)
+    expect(await client.joinRoom('ABCD', 'Ann')).toEqual({ ok: false, error: CONNECTION_ERROR })
   })
 })
