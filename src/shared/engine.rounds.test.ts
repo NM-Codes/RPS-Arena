@@ -448,11 +448,23 @@ describe('engine playAgain', () => {
     })
     expect(room.seats.map((s) => s.id)).toEqual(['p1', 'p2', bots(room)[0].id])
     expect(room.seats.every((s) => s.total === 0)).toBe(true)
-    // The disconnected human keeps the seat, and the lobby grace runs from disconnectedAt.
-    expect(seat(room, 'p2').disconnectedAt).toBe(START + 21 * 60_000)
-    expect(nextDueAt(room)).toBe(START + 21 * 60_000 + LOBBY_GRACE_MS)
-    room = tick(room, ctx(START + 21 * 60_000 + LOBBY_GRACE_MS))
+    // The disconnected human keeps the seat, and the lobby grace runs from the moment of playAgain.
+    const again = START + 21 * 60_000 + 1
+    expect(seat(room, 'p2').disconnectedAt).toBe(again)
+    expect(nextDueAt(room)).toBe(again + LOBBY_GRACE_MS)
+    room = tick(room, ctx(again + LOBBY_GRACE_MS))
     expect(room.seats.map((s) => s.id)).toEqual(['p1', bots(room)[0].id])
+  })
+
+  it('gives a player who was away for a long time a fresh lobby grace instead of removing them at once', () => {
+    let room = finished()
+    room = run(room, { type: 'disconnect', playerId: 'p2' }, START + 1_000_000)
+    const again = START + 1_000_000 + 10 * 60_000 // away for 10 minutes by now
+    room = run(room, { type: 'playAgain', by: 'p1' }, again)
+    expect(seat(room, 'p2').disconnectedAt).toBe(again)
+    expect(tick(room, ctx(again + 1)).seats.map((s) => s.id)).toContain('p2') // not removed by the next tick
+    room = run(room, { type: 'reconnect', playerId: 'p2' }, again + 5_000)
+    expect(seat(room, 'p2')).toMatchObject({ connected: true, disconnectedAt: null })
   })
 })
 
