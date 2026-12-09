@@ -6,7 +6,7 @@ import {
 import { drawModifiers, TOTAL_ROUNDS } from './modifiers'
 import { getWinners, scoreRound } from './scoring'
 import { sameName, validateName } from './validation'
-import type { Modifier, Move, Phase, RoundResult } from '../types/game'
+import type { GameView, Modifier, Move, Phase, RoundResult } from '../types/game'
 
 export type Seat = {
   id: string
@@ -369,4 +369,33 @@ export function nextDueAt(room: Room): number | null {
   }
   if (room.cleanupAt !== null) times.push(room.cleanupAt)
   return times.length > 0 ? Math.min(...times) : null
+}
+
+// ---------- view ----------
+
+/**
+ * The state one player may see. Never exposes `moves` or `botPlan`: during 'choosing' only the
+ * viewer's own locked move (myMove) and who has locked. Round moves become public via history/lastResult
+ * once revealed. Pure: does not mutate the room; the result is plain JSON.
+ */
+export function viewFor(room: Room, playerId: string): GameView {
+  const inRound = room.phase === 'choosing' || room.phase === 'reveal'
+  return {
+    roomCode: room.code,
+    phase: room.phase,
+    round: room.round,
+    totalRounds: TOTAL_ROUNDS,
+    modifier: inRound ? (room.modifiers[room.round - 1] ?? null) : null,
+    endsAt: room.endsAt,
+    players: room.seats.map((s) => ({
+      id: s.id, name: s.name, isBot: s.isBot, hasLocked: hasLocked(room, s.id),
+      total: s.total, connected: s.connected, left: s.left,
+    })),
+    youId: playerId,
+    hostId: room.hostId ?? '',
+    myMove: hasLocked(room, playerId) ? room.moves[playerId] : null,
+    history: room.history,
+    lastResult: room.lastResult,
+    winnerIds: room.winnerIds,
+  }
 }
