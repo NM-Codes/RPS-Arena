@@ -91,6 +91,7 @@ export class Room extends DurableObject<Env> {
       return
     }
 
+    const roomBefore = this.room
     const error = await this.apply(toAction(msg, playerId))
     send(ws, error === undefined ? { type: 'ack', reqId: msg.reqId } : { type: 'ack', reqId: msg.reqId, error })
     if (msg.type === 'leave' && error === undefined) {
@@ -101,7 +102,7 @@ export class Room extends DurableObject<Env> {
       ws.serializeAttachment({ playerId: null } satisfies Attachment)
       closeQuietly(ws, CLOSE_NORMAL, 'Left the room')
     }
-    this.broadcast()
+    if (this.room !== roomBefore) this.broadcast()
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
@@ -201,8 +202,10 @@ export class Room extends DurableObject<Env> {
     const result = step(this.room, action, ctx)
     if (result.error !== undefined) return result.error
     onSuccess?.()
+    const before = this.room
     this.room = tick(result.room, ctx)
-    await this.commit()
+    // A no-op (e.g. 'next' outside the reveal) leaves the room untouched: nothing to store or announce.
+    if (this.room !== before) await this.commit()
     return undefined
   }
 

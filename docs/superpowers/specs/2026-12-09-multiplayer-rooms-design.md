@@ -103,17 +103,20 @@ Browser                           Cloudflare Worker (one deploy)
 Client to server:
 - `join { name }` or `resume { playerId, token }` (the first message after connecting)
 - `start`, `addBot`, `removeBot { playerId }`, `submitMove { move }`, `next`, `playAgain`, `leave`
+- `sync`: a no-op the client sends every 4 s while a round or reveal is running. Every message makes the room apply overdue timer events first, so this keeps the game moving when a Durable Object alarm arrives late (observed in production, added after the first deploy).
+- Every client message carries a `reqId`; the server answers each with `ack { reqId, error? }`.
 
 Server to client:
 - `joined { playerId, token }` (the client stores it per room code and uses it for `resume`)
 - `state { state: GameState, serverNow }` (sent to each player after every change)
-- `error { message }` (e.g. room full, name taken, game already started, not the host)
+- `ack { reqId, error? }`: the result of one request. Rule errors (room full, name taken, game already started, not the host) arrive here and are not fatal, so a rejected `join` can be retried on the same socket. (As built; the first draft had these as `error`.)
+- `error { message }`: fatal. The server closes the socket right after (invalid session, malformed or oversized frame, room closed).
 
-Messages are small, strictly validated (type, move values, name length), and anything unknown is ignored with an `error`. The server checks the `Origin` header on the upgrade and accepts only its own origin.
+Messages are small, strictly validated (type, move values, name length), and anything unknown or malformed gets an `error` and the socket is closed with code 1008 (as built; not merely ignored). A second socket that resumes the same player closes the older one with code 4000, and a client closed with 4000 does not reconnect. The server checks the `Origin` header on the upgrade and accepts only its own origin.
 
 ## Client changes
 
-- `GameClient` methods that talk to the server become async (`Promise<ClientResult>`), and the state gains a connection status (`connecting`, `connected`, `reconnecting`, `closed`). A new `WebSocketGameClient` implements it, including reconnect with backoff and `resume`.
+- `GameClient` methods that talk to the server become async (`Promise<ClientResult>`), and the state gains a connection status (`connecting`, `connected`, `reconnecting`; a room that is gone or closed returns to the empty state with a `notice`, so there is no separate `closed` status). A new `WebSocketGameClient` implements it, including reconnect with backoff and `resume`.
 - `GameProvider` builds the `WebSocketGameClient`. `MockGameClient` and its tests stay as a test double.
 - Home: create and join show a busy state and show server errors (unknown code, room full, name taken, already started). A code field that is empty or malformed is rejected before connecting.
 - Lobby: shows live players; only the host sees Start (enabled at 2 or more) and the add/remove bot controls; everyone else sees "Waiting for the host to start". A Leave button.

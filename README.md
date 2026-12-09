@@ -102,8 +102,7 @@ This was read from the docs and not run here.
 - A disconnected player still counts as a player: in the lobby the host can start a game with them (they show as
   `away`). In the lobby their seat is released after 60 s of being disconnected (`LOBBY_GRACE_MS`). In a started
   game it is kept until the room is cleaned up: 30 min with no connected human, or 1 h after the game finished.
-- On Home, a "Room not found" notice can stay visible after a later join fails with a different field error (known,
-  low-severity UI gap).
+  After "Play again" a player who is still away gets a fresh 60 s grace in the lobby.
 - No accounts: the seat is a token in `localStorage`, so clearing it loses the seat.
 
 ## Tech stack

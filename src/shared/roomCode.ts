@@ -10,8 +10,10 @@ export function generateCode(rng: () => number): string {
   return code
 }
 
-/** Uppercases; returns null unless exactly 4 characters of [A-Z0-9]. */
+/** Uppercases; returns null unless exactly 4 characters from ROOM_CODE_ALPHABET (so never 0, O, 1, I). */
 export function normalizeCode(raw: string): string | null {
   const code = raw.toUpperCase()
-  return /^[A-Z0-9]{4}$/.test(code) ? code : null
+  if (code.length !== CODE_LENGTH) return null
+  for (const ch of code) if (!ROOM_CODE_ALPHABET.includes(ch)) return null
+  return code
 }
