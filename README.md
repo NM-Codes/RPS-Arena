@@ -34,6 +34,15 @@ npm install
 npm run dev      # start the dev server (Vite)
 ```
 
+Multiplayer needs the Worker too. Run it in a second terminal; Vite proxies `/api` and `/ws` to it
+(`http://localhost:8787`) and rewrites the `Origin` header so the Worker's strict same-origin check passes:
+
+```bash
+npm run types        # once: generate worker-configuration.d.ts
+npm run dev:server   # wrangler dev (local only)
+node scripts/smoke.mjs   # plays a full game against it; refuses non-local URLs without --allow-remote
+```
+
 Other scripts:
 
 ```bash
