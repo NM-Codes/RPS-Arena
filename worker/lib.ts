@@ -56,7 +56,7 @@ export function readFrame(message: string | ArrayBuffer): string | null {
   return encoder.encode(message).byteLength <= MAX_FRAME_BYTES ? message : null
 }
 
-type GameMessage = Exclude<ClientMessage, { type: 'join' } | { type: 'resume' }>
+type GameMessage = Exclude<ClientMessage, { type: 'join' } | { type: 'resume' } | { type: 'sync' }>
 
 /** Translates an in-game client message from an authenticated player into an engine action. */
 export function toAction(msg: GameMessage, playerId: string): Action {

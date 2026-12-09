@@ -11,6 +11,7 @@ const valid = [
   { type: 'next' },
   { type: 'playAgain' },
   { type: 'leave' },
+  { type: 'sync' },
 ]
 
 describe('parseClientMessage', () => {

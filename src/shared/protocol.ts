@@ -11,6 +11,8 @@ export type ClientMessage = { reqId: number } & (
   | { type: 'next' }
   | { type: 'playAgain' }
   | { type: 'leave' }
+  /** No-op that makes the room apply any overdue timer (the alarm can arrive late). */
+  | { type: 'sync' }
 )
 
 export type ServerMessage =
@@ -57,6 +59,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       case 'next':
       case 'playAgain':
       case 'leave':
+      case 'sync':
         return { reqId, type: m.type }
       default:
         return null
