@@ -40,7 +40,7 @@ Multiplayer needs the Worker too. Run it in a second terminal; Vite proxies `/ap
 ```bash
 npm run types        # once: generate worker-configuration.d.ts
 npm run dev:server   # wrangler dev (local only)
-node scripts/smoke.mjs   # plays a full game against it; refuses non-local URLs without --allow-remote
+npm run smoke -- [url]   # (or SMOKE_URL=...; needs Node 22.18+) plays a full game against it; refuses non-local URLs without --allow-remote
 ```
 
 Other scripts:

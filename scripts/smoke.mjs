@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // End-to-end smoke test: plays a full game against a LOCAL `wrangler dev` (npm run dev:server).
 //
+// Requires Node 22.18+ (built-in WebSocket and TypeScript stripping for the scoring import).
 // Usage: node scripts/smoke.mjs [baseUrl] [--allow-remote]
 //   baseUrl defaults to $SMOKE_URL or http://localhost:8787
 //
 // Origin: the Worker only accepts WebSocket upgrades whose Origin equals its own origin.
 // Node's built-in WebSocket (undici) accepts a non-standard `headers` option, so each
 // socket sends Origin = the base URL's origin. No dependencies are needed.
+
+// Shared scoring rules (type-only imports, so Node's built-in TypeScript stripping is enough).
+import { getWinners, scoreRound } from '../src/shared/scoring.ts'
 
 const args = process.argv.slice(2)
 const allowRemote = args.includes('--allow-remote')
@@ -185,6 +189,7 @@ async function main() {
     "B's frames contain no move of A before the reveal",
   )
 
+  const hostRawStart = A.raw.length
   // --- resume mid-round (new socket) keeps the seat; duplicate resume replaces the first
   const B2 = connect(code, 'Ben2')
   await B2.opened
@@ -205,6 +210,11 @@ async function main() {
     'no disconnect was shown to the host during the replacement',
   )
   const Bc = B3 // B's live socket from here on
+  const flap = new RegExp(`"id"\\s*:\\s*"${B.playerId}"[^{}]*"connected"\\s*:\\s*false`)
+  check(
+    !A.raw.slice(hostRawStart).some((f) => f.includes('"type":"state"') && flap.test(f)),
+    'no frame to the host ever showed the replaced player as disconnected',
+  )
 
   // --- join after start rejected
   const E = connect(code, 'Eve')
@@ -215,21 +225,38 @@ async function main() {
   check((await Bc.request('submitMove', { move: 'scissors' })).error === undefined, 'second player locks in')
   await A.waitState((s) => s.phase === 'reveal' && s.round === 1, 'round 1 reveals early', 4000)
   check(A.state.phase === 'reveal', 'both locked -> reveal well before the 15 s timer')
+  const expected = { [A.playerId]: 0, [B.playerId]: 0 }
+  const verifyRound = (r, aMove, bMove) => {
+    const res = A.state.lastResult
+    const pts = scoreRound({ [A.playerId]: aMove, [B.playerId]: bMove }, res.modifier)
+    const same = Object.keys(pts).every((id) => Math.abs((res.points[id] ?? NaN) - pts[id]) < 1e-9)
+    for (const id of Object.keys(pts)) expected[id] += pts[id]
+    return check(res.round === r && same, `round ${r} points match the scoring rules (A ${pts[A.playerId]}, B ${pts[B.playerId]})`)
+  }
+  verifyRound(1, 'rock', 'scissors')
   check(A.state.lastResult?.moves[B.playerId] === 'scissors', 'after reveal the result shows the moves')
 
   // --- play to round 10
   const moves = ['rock', 'paper', 'scissors']
   for (let r = 2; r <= 10; r += 1) {
-    await A.request('next')
+    const acks = [await A.request('next')]
     await A.waitState((s) => s.phase === 'choosing' && s.round === r, `round ${r} choosing`)
-    await A.request('submitMove', { move: moves[r % 3] })
-    await Bc.request('submitMove', { move: moves[(r + 1) % 3] })
+    acks.push(await A.request('submitMove', { move: moves[r % 3] }))
+    acks.push(await Bc.request('submitMove', { move: moves[(r + 1) % 3] }))
     await A.waitState((s) => s.phase === 'reveal' && s.round === r, `round ${r} reveal`, 4000)
+    if (acks.some((a) => a.error)) check(false, `round ${r} acks: ${acks.map((a) => a.error).join(', ')}`)
+    verifyRound(r, moves[r % 3], moves[(r + 1) % 3])
   }
   check(A.state.round === 10 && A.state.phase === 'reveal', 'reached round 10 reveal')
   await Bc.request('next')
   await A.waitState((s) => s.phase === 'finished', 'finished')
-  check(A.state.phase === 'finished' && A.state.winnerIds.length >= 1, `finished with winnerIds (${A.state.winnerIds.length})`)
+  const totalsOk = A.state.players.every((p) => Math.abs(p.total - expected[p.id]) < 1e-9)
+  check(totalsOk, `player totals match the sum of scored rounds (A ${expected[A.playerId]}, B ${expected[B.playerId]})`)
+  const wantWinners = getWinners(expected).sort()
+  check(
+    A.state.phase === 'finished' && JSON.stringify([...A.state.winnerIds].sort()) === JSON.stringify(wantWinners),
+    `finished with the expected winnerIds (${wantWinners.length})`,
+  )
   check(A.state.history.length === 10, 'history holds 10 rounds')
 
   // --- play again
