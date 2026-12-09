@@ -1,4 +1,10 @@
-import { BOT_NAMES, EMPTY_ROOM_MS, MAX_PLAYERS, MIN_PLAYERS } from './constants'
+import { BOT_STRATEGIES } from './bots'
+import {
+  BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_GRACE_MS,
+  MAX_PLAYERS, MIN_PLAYERS, REVEAL_MS, ROUND_MS,
+} from './constants'
+import { drawModifiers, TOTAL_ROUNDS } from './modifiers'
+import { getWinners, scoreRound } from './scoring'
 import { sameName, validateName } from './validation'
 import type { Modifier, Move, Phase, RoundResult } from '../types/game'
 
@@ -7,7 +13,7 @@ export type Seat = {
   name: string
   isBot: boolean
   connected: boolean
-  left: boolean
+  left: boolean // left a started game: seat kept for the scoreboard, never resumable
   total: number
   joinedAt: number
   disconnectedAt: number | null
@@ -27,6 +33,11 @@ export type Room = {
   history: RoundResult[]
   lastResult: RoundResult | null
   winnerIds: string[]
+  /** When the room last became free of connected humans; null while one is connected. */
+  emptySince: number | null
+  /** When the game entered 'finished'; null otherwise (cleared by playAgain). */
+  finishedAt: number | null
+  /** min(emptySince + EMPTY_ROOM_MS, finishedAt + FINISHED_ROOM_MS), or null. */
   cleanupAt: number | null
   closed: boolean
 }
@@ -62,27 +73,52 @@ export function newRoom(code: string, ctx: Ctx): Room {
     history: [],
     lastResult: null,
     winnerIds: [],
+    emptySince: ctx.now, // a new room has no connected human yet
+    finishedAt: null,
     cleanupAt: ctx.now + EMPTY_ROOM_MS,
     closed: false,
   }
 }
 
+// ---------- small helpers ----------
+
 function fail(room: Room, error: string): Result {
   return { room, error }
+}
+
+function findSeat(room: Room, id: string): Seat | undefined {
+  return room.seats.find((s) => s.id === id)
 }
 
 function isConnectedHuman(seat: Seat): boolean {
   return !seat.isBot && seat.connected && !seat.left
 }
 
+function hasLocked(room: Room, id: string): boolean {
+  return Object.hasOwn(room.moves, id)
+}
+
+function updateSeat(room: Room, id: string, patch: Partial<Seat>): Room {
+  return { ...room, seats: room.seats.map((s) => (s.id === id ? { ...s, ...patch } : s)) }
+}
+
+function pickIndex(rng: () => number, length: number): number {
+  return Math.min(length - 1, Math.floor(rng() * length))
+}
+
+// emptySince is stamped once when the last connected human goes and kept until one is back,
+// so actions in a bot-only room never slide the cleanup deadline.
 function recomputeCleanup(room: Room, now: number): Room {
-  const anyHuman = room.seats.some(isConnectedHuman)
-  return { ...room, cleanupAt: anyHuman ? null : now + EMPTY_ROOM_MS }
+  const emptySince = room.seats.some(isConnectedHuman) ? null : (room.emptySince ?? now)
+  const deadlines: number[] = []
+  if (emptySince !== null) deadlines.push(emptySince + EMPTY_ROOM_MS)
+  if (room.finishedAt !== null) deadlines.push(room.finishedAt + FINISHED_ROOM_MS)
+  return { ...room, emptySince, cleanupAt: deadlines.length > 0 ? Math.min(...deadlines) : null }
 }
 
 // Keep a current connected host; otherwise the earliest-joined connected human, or null.
 function recomputeHost(room: Room): Room {
-  const current = room.seats.find((s) => s.id === room.hostId)
+  const current = findSeat(room, room.hostId ?? '')
   if (current && isConnectedHuman(current)) return room
   const next = room.seats
     .filter(isConnectedHuman)
@@ -90,8 +126,8 @@ function recomputeHost(room: Room): Room {
   return { ...room, hostId: next ? next.id : null }
 }
 
-function settle(room: Room, now: number): Result {
-  return { room: recomputeCleanup(recomputeHost(room), now) }
+function settle(room: Room, now: number): Room {
+  return recomputeCleanup(recomputeHost(room), now)
 }
 
 function nextBotId(room: Room): string {
@@ -100,7 +136,77 @@ function nextBotId(room: Room): string {
   return `bot-${n}`
 }
 
+// ---------- rounds ----------
+
+// Opens round N. Every bot decides its move now, but it only enters `moves` when tick reaches `at`.
+function openRound(room: Room, round: number, ctx: Ctx): Room {
+  const modifier = room.modifiers[round - 1]
+  const botPlan: Room['botPlan'] = {}
+  for (const seat of room.seats) {
+    if (!seat.isBot) continue
+    const strategy = BOT_STRATEGIES[pickIndex(ctx.rng, BOT_STRATEGIES.length)]
+    const at = ctx.now + BOT_MIN_DELAY_MS + ctx.rng() * (BOT_MAX_DELAY_MS - BOT_MIN_DELAY_MS)
+    botPlan[seat.id] = { at, move: strategy.pick(room.history, modifier) }
+  }
+  return {
+    ...room, phase: 'choosing', round, moves: {}, botPlan,
+    endsAt: ctx.now + ROUND_MS, revealUntil: null, lastResult: null,
+  }
+}
+
+function reveal(room: Room, now: number): Room {
+  const modifier = room.modifiers[room.round - 1]
+  const moves: Record<string, Move | null> = {}
+  const counts: Record<Move, number> = { rock: 0, paper: 0, scissors: 0 }
+  for (const seat of room.seats) {
+    const move = hasLocked(room, seat.id) ? room.moves[seat.id] : null
+    moves[seat.id] = move
+    if (move !== null) counts[move]++
+  }
+  const points = scoreRound(moves, modifier)
+  const result: RoundResult = { round: room.round, modifier, counts, moves, points }
+  return {
+    ...room,
+    phase: 'reveal',
+    endsAt: null,
+    revealUntil: now + REVEAL_MS,
+    botPlan: {},
+    seats: room.seats.map((s) => ({ ...s, total: s.total + (points[s.id] ?? 0) })),
+    history: [...room.history, result],
+    lastResult: result,
+  }
+}
+
+// A seat can still lock if it is a bot that has not locked yet (its lock may be pending),
+// or a connected, non-left human without a move. Disconnected or left humans never hold a round up.
+function canStillLock(room: Room, seat: Seat): boolean {
+  if (hasLocked(room, seat.id)) return false
+  return seat.isBot || isConnectedHuman(seat)
+}
+
+function maybeRevealEarly(room: Room, now: number): Room {
+  if (room.phase !== 'choosing') return room
+  if (room.seats.some((s) => canStillLock(room, s))) return room
+  return reveal(room, now)
+}
+
+function finish(room: Room, now: number): Room {
+  const totals = Object.fromEntries(room.seats.map((s) => [s.id, s.total]))
+  return {
+    ...room, phase: 'finished', moves: {}, botPlan: {}, endsAt: null, revealUntil: null,
+    lastResult: null, winnerIds: getWinners(totals), finishedAt: now,
+  }
+}
+
+// From 'reveal': open the next round, or finish after the last one.
+function advance(room: Room, ctx: Ctx): Room {
+  return room.round >= TOTAL_ROUNDS ? finish(room, ctx.now) : openRound(room, room.round + 1, ctx)
+}
+
+// ---------- step ----------
+
 export function step(room: Room, action: Action, ctx: Ctx): Result {
+  const now = ctx.now
   switch (action.type) {
     case 'join': {
       if (room.phase !== 'lobby') return fail(room, 'Game already started')
@@ -111,27 +217,30 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       if (room.seats.some((s) => sameName(s.name, v.name))) return fail(room, 'Name already taken')
       const seat: Seat = {
         id: action.playerId, name: v.name, isBot: false, connected: true, left: false,
-        total: 0, joinedAt: ctx.now, disconnectedAt: null,
+        total: 0, joinedAt: now, disconnectedAt: null,
       }
-      return settle({ ...room, seats: [...room.seats, seat] }, ctx.now)
+      return { room: settle({ ...room, seats: [...room.seats, seat] }, now) }
     }
     case 'reconnect': {
-      if (!room.seats.some((s) => s.id === action.playerId)) return fail(room, 'Player not in the room')
-      const seats = room.seats.map((s) =>
-        s.id === action.playerId ? { ...s, connected: true, disconnectedAt: null } : s,
-      )
-      return settle({ ...room, seats }, ctx.now)
+      // A seat that left a started game is gone for good.
+      const seat = findSeat(room, action.playerId)
+      if (!seat || seat.left) return fail(room, 'Player not in the room')
+      return { room: settle(updateSeat(room, seat.id, { connected: true, disconnectedAt: null }), now) }
     }
     case 'disconnect': {
-      if (room.phase !== 'lobby') return { room } // Task 4 handles non-lobby
-      const seats = room.seats.map((s) =>
-        s.id === action.playerId ? { ...s, connected: false, disconnectedAt: ctx.now } : s,
-      )
-      return settle({ ...room, seats }, ctx.now)
+      const seat = findSeat(room, action.playerId)
+      if (!seat || seat.isBot || seat.left) return { room }
+      const marked = updateSeat(room, seat.id, { connected: false, disconnectedAt: now })
+      return { room: settle(maybeRevealEarly(recomputeHost(marked), now), now) }
     }
     case 'leave': {
-      if (room.phase !== 'lobby') return { room } // Task 4 handles non-lobby
-      return settle({ ...room, seats: room.seats.filter((s) => s.id !== action.playerId) }, ctx.now)
+      const seat = findSeat(room, action.playerId)
+      if (!seat || seat.isBot || seat.left) return { room }
+      if (room.phase === 'lobby') {
+        return { room: settle({ ...room, seats: room.seats.filter((s) => s.id !== seat.id) }, now) }
+      }
+      const marked = updateSeat(room, seat.id, { left: true, connected: false })
+      return { room: settle(maybeRevealEarly(recomputeHost(marked), now), now) }
     }
     case 'addBot': {
       if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
@@ -141,24 +250,123 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       if (name === undefined) return fail(room, 'No more bot names available')
       const bot: Seat = {
         id: nextBotId(room), name, isBot: true, connected: true, left: false,
-        total: 0, joinedAt: ctx.now, disconnectedAt: null,
+        total: 0, joinedAt: now, disconnectedAt: null,
       }
-      return settle({ ...room, seats: [...room.seats, bot] }, ctx.now)
+      return { room: settle({ ...room, seats: [...room.seats, bot] }, now) }
     }
     case 'removeBot': {
       if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
       if (room.phase !== 'lobby') return fail(room, 'Game already started')
       if (!room.seats.some((s) => s.id === action.botId && s.isBot)) return fail(room, 'Bot not found')
-      return settle({ ...room, seats: room.seats.filter((s) => s.id !== action.botId) }, ctx.now)
+      return { room: settle({ ...room, seats: room.seats.filter((s) => s.id !== action.botId) }, now) }
     }
     case 'start': {
       if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
       if (room.phase !== 'lobby') return fail(room, 'Game already started')
       if (room.seats.length < MIN_PLAYERS) return fail(room, 'At least 2 players are needed')
-      // Task 4: open round 1
-      return { room }
+      const fresh: Room = {
+        ...room,
+        modifiers: drawModifiers(ctx.rng),
+        seats: room.seats.map((s) => ({ ...s, total: 0 })),
+        history: [], winnerIds: [], finishedAt: null,
+      }
+      return { room: settle(openRound(fresh, 1, ctx), now) }
     }
-    default:
-      return { room } // Task 4: submitMove, next, playAgain
+    case 'submitMove': {
+      if (room.phase !== 'choosing') return fail(room, 'Not accepting moves right now')
+      if (room.endsAt !== null && now >= room.endsAt) return fail(room, 'Time is up')
+      const seat = findSeat(room, action.by)
+      if (!seat || seat.isBot || seat.left) return fail(room, 'Not accepting moves right now')
+      if (hasLocked(room, seat.id)) return fail(room, 'Move already locked in')
+      const locked: Room = { ...room, moves: { ...room.moves, [seat.id]: action.move } }
+      return { room: settle(maybeRevealEarly(locked, now), now) }
+    }
+    case 'next': {
+      // Silent no-op outside 'reveal', so two simultaneous Next presses advance only one round.
+      if (room.phase !== 'reveal') return { room }
+      const seat = findSeat(room, action.by)
+      if (!seat || seat.left) return fail(room, 'Player not in the room')
+      return { room: settle(advance(room, ctx), now) }
+    }
+    case 'playAgain': {
+      if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
+      if (room.phase !== 'finished') return fail(room, 'Game is not finished')
+      // Left seats go; disconnected humans keep their seat and the lobby grace runs from disconnectedAt.
+      const lobby: Room = {
+        ...room,
+        phase: 'lobby', round: 0, modifiers: [], moves: {}, botPlan: {},
+        endsAt: null, revealUntil: null, history: [], lastResult: null, winnerIds: [], finishedAt: null,
+        seats: room.seats.filter((s) => !s.left).map((s) => ({ ...s, total: 0 })),
+      }
+      return { room: settle(lobby, now) }
+    }
   }
+}
+
+// ---------- time ----------
+
+// Applies the first due event, or returns null when nothing is due at ctx.now.
+function tickOnce(room: Room, ctx: Ctx): Room | null {
+  const now = ctx.now
+  if (room.closed) return null
+
+  // (a) bot locks
+  const dueBots = Object.entries(room.botPlan).filter(([, plan]) => plan.at <= now)
+  if (room.phase === 'choosing' && dueBots.length > 0) {
+    const moves = { ...room.moves }
+    const botPlan = { ...room.botPlan }
+    for (const [id, plan] of dueBots) {
+      moves[id] = plan.move
+      delete botPlan[id]
+    }
+    return maybeRevealEarly({ ...room, moves, botPlan }, now)
+  }
+  // (b) round end
+  if (room.phase === 'choosing' && room.endsAt !== null && room.endsAt <= now) return reveal(room, now)
+  // (c) reveal auto-advance
+  if (room.phase === 'reveal' && room.revealUntil !== null && room.revealUntil <= now) return advance(room, ctx)
+  // (d) lobby grace
+  if (room.phase === 'lobby') {
+    const expired = (s: Seat) => {
+      const end = lobbyGraceEnd(s)
+      return end !== null && end <= now
+    }
+    if (room.seats.some(expired)) return recomputeHost({ ...room, seats: room.seats.filter((s) => !expired(s)) })
+  }
+  // (e) cleanup
+  if (room.cleanupAt !== null && room.cleanupAt <= now) return { ...room, closed: true }
+  return null
+}
+
+// End of the lobby grace for a disconnected human; null for bots and connected humans.
+function lobbyGraceEnd(seat: Seat): number | null {
+  return seat.isBot || seat.disconnectedAt === null ? null : seat.disconnectedAt + LOBBY_GRACE_MS
+}
+
+/** Applies every time event due at ctx.now, repeatedly, until none is. Returns the input if nothing was due. */
+export function tick(room: Room, ctx: Ctx): Room {
+  let current = room
+  for (let next = tickOnce(current, ctx); next !== null; next = tickOnce(current, ctx)) {
+    current = settle(next, ctx.now)
+  }
+  return current
+}
+
+/** Earliest pending time event, or null when nothing is scheduled (or the room is closed). */
+export function nextDueAt(room: Room): number | null {
+  if (room.closed) return null
+  const times: number[] = []
+  if (room.phase === 'choosing') {
+    for (const plan of Object.values(room.botPlan)) times.push(plan.at)
+    if (room.endsAt !== null) times.push(room.endsAt)
+  }
+  if (room.phase === 'reveal' && room.revealUntil !== null) times.push(room.revealUntil)
+  if (room.phase === 'lobby') {
+    for (const seat of room.seats) {
+      const end = lobbyGraceEnd(seat)
+      if (end !== null) times.push(end)
+    }
+  }
+  if (room.cleanupAt !== null) times.push(room.cleanupAt)
+  return times.length > 0 ? Math.min(...times) : null
 }

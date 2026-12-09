@@ -24,7 +24,7 @@ describe('engine lobby', () => {
     expect(room).toMatchObject({
       code: 'ABCD', phase: 'lobby', hostId: null, seats: [], round: 0, modifiers: [],
       moves: {}, botPlan: {}, history: [], endsAt: null, revealUntil: null,
-      lastResult: null, winnerIds: [], cleanupAt: 5 + EMPTY_ROOM_MS, closed: false,
+      lastResult: null, winnerIds: [], emptySince: 5, finishedAt: null, cleanupAt: 5 + EMPTY_ROOM_MS, closed: false,
     })
   })
 
