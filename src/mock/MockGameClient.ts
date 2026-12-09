@@ -7,6 +7,7 @@
 import type { ClientResult, GameClient } from '../lib/gameClient'
 import type { GameState, Modifier, Move, PlayerView, RoundResult } from '../types/game'
 import { BOT_STRATEGIES } from '../shared/bots'
+import { MAX_PLAYERS } from '../shared/constants'
 import { TOTAL_ROUNDS, drawModifiers } from '../shared/modifiers'
 import { getWinners, scoreRound } from '../shared/scoring'
 
@@ -58,6 +59,7 @@ export class MockGameClient implements GameClient {
   private modifiers: Modifier[] = []
   private botMoves = new Map<string, Move>()
   private timers: ReturnType<typeof setTimeout>[] = []
+  private nextBotId = 1
 
   constructor(options: Options = {}) {
     this.rng = options.rng ?? Math.random
@@ -75,7 +77,7 @@ export class MockGameClient implements GameClient {
     }
   }
 
-  createRoom(name: string, botCount = 3): ClientResult {
+  async createRoom(name: string, botCount = 3): Promise<ClientResult> {
     const parsed = validateName(name)
     if ('error' in parsed) return fail(parsed.error)
     const count = Math.max(0, Math.min(BOT_NAMES.length, Math.floor(botCount)))
@@ -87,7 +89,7 @@ export class MockGameClient implements GameClient {
     return { ok: true }
   }
 
-  joinRoom(code: string, name: string): ClientResult {
+  async joinRoom(code: string, name: string): Promise<ClientResult> {
     const parsed = validateName(name)
     if ('error' in parsed) return fail(parsed.error)
     if (!CODE_PATTERN.test(code)) return fail('Room code must be 4 letters or digits')
@@ -95,7 +97,7 @@ export class MockGameClient implements GameClient {
     return { ok: true }
   }
 
-  startGame(): ClientResult {
+  async startGame(): Promise<ClientResult> {
     if (this.state.phase !== 'lobby') return fail('Game already started')
     if (this.state.players.length < 2) return fail('At least 2 players are needed')
     this.modifiers = drawModifiers(this.rng)
@@ -103,7 +105,7 @@ export class MockGameClient implements GameClient {
     return { ok: true }
   }
 
-  submitMove(move: Move): ClientResult {
+  async submitMove(move: Move): Promise<ClientResult> {
     const { phase, endsAt, myMove } = this.state
     if (phase !== 'choosing' || endsAt === null) return fail('Not accepting moves right now')
     if (this.now() >= endsAt) return fail('Time is up')
@@ -112,6 +114,41 @@ export class MockGameClient implements GameClient {
     this.setState({ myMove: move, players: this.withLocked(YOU_ID) })
     this.revealIfAllLocked()
     return { ok: true }
+  }
+
+  async addBot(): Promise<ClientResult> {
+    if (this.state.phase !== 'lobby') return fail('Game already started')
+    if (this.state.players.length >= MAX_PLAYERS) return fail('Room is full')
+    const taken = new Set(this.state.players.map((p) => p.name))
+    const name = BOT_NAMES.find((n) => !taken.has(n)) ?? `Bot ${this.nextBotId}`
+    const bot: PlayerView = {
+      id: `bot-${this.nextBotId++}`,
+      name,
+      isBot: true,
+      hasLocked: false,
+      total: 0,
+      connected: true,
+      left: false,
+    }
+    this.setState({ players: [...this.state.players, bot] })
+    return { ok: true }
+  }
+
+  async removeBot(playerId: string): Promise<ClientResult> {
+    if (this.state.phase !== 'lobby') return fail('Game already started')
+    const target = this.state.players.find((p) => p.id === playerId)
+    if (!target?.isBot) return fail('Only bots can be removed')
+    this.setState({ players: this.state.players.filter((p) => p.id !== playerId) })
+    return { ok: true }
+  }
+
+  leave(): void {
+    this.clearTimers()
+    this.botMoves.clear()
+    this.modifiers = []
+    this.nextBotId = 1
+    this.state = EMPTY_STATE
+    this.emit()
   }
 
   continueToNextRound(): void {
@@ -154,6 +191,7 @@ export class MockGameClient implements GameClient {
   private openRoom(code: string, name: string, botCount: number): void {
     this.clearTimers()
     this.botMoves.clear()
+    this.nextBotId = botCount + 1
     const players: PlayerView[] = [
       { id: YOU_ID, name, isBot: false, hasLocked: false, total: 0, connected: true, left: false },
       ...Array.from({ length: botCount }, (_, i) => ({

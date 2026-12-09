@@ -42,7 +42,16 @@ function RoundView() {
   const seconds = useCountdown(state.endsAt)
   const [draft, setDraft] = useState<Move | null>(null)
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const lockedRef = useRef<HTMLDivElement>(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const locked = state.myMove
   const timeUp = state.endsAt !== null && seconds === 0
@@ -53,9 +62,12 @@ function RoundView() {
     setError('')
   }
 
-  function lockIn() {
-    if (draft === null) return
-    const result = client.submitMove(draft)
+  async function lockIn() {
+    if (draft === null || submitting) return
+    setSubmitting(true)
+    const result = await client.submitMove(draft)
+    if (!mounted.current) return
+    setSubmitting(false)
     if (!result.ok) {
       setError(result.error)
       return

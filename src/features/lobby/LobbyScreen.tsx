@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { useGame } from "../../hooks/useGame";
 
@@ -8,6 +8,15 @@ export function LobbyScreen() {
   const { state, client } = useGame();
   const [copyMessage, setCopyMessage] = useState("");
   const [startError, setStartError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const canStart = state.players.length >= MIN_PLAYERS;
 
@@ -23,8 +32,12 @@ export function LobbyScreen() {
     }
   }
 
-  function start() {
-    const result = client.startGame();
+  async function start() {
+    if (starting) return;
+    setStarting(true);
+    const result = await client.startGame();
+    if (!mounted.current) return;
+    setStarting(false);
     setStartError(result.ok ? "" : result.error);
   }
 

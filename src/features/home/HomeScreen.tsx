@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 
@@ -11,6 +11,15 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   const [code, setCode] = useState('')
   const [nameError, setNameError] = useState('')
   const [codeError, setCodeError] = useState('')
+  const [pending, setPending] = useState(false)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   function fail(field: 'name' | 'code', error: string) {
     setNameError(field === 'name' ? error : '')
@@ -19,19 +28,28 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     document.getElementById(field === 'name' ? 'player-name' : 'room-code')?.focus()
   }
 
-  function create(e: FormEvent) {
+  async function create(e: FormEvent) {
     e.preventDefault()
+    if (pending) return
     setNameError('')
     setCodeError('')
-    const result = client.createRoom(name)
+    setPending(true)
+    const result = await client.createRoom(name)
+    // A successful create navigates away and unmounts this screen.
+    if (!mounted.current) return
+    setPending(false)
     if (!result.ok) fail('name', result.error)
   }
 
-  function join(e: FormEvent) {
+  async function join(e: FormEvent) {
     e.preventDefault()
+    if (pending) return
     setNameError('')
     setCodeError('')
-    const result = client.joinRoom(code, name)
+    setPending(true)
+    const result = await client.joinRoom(code, name)
+    if (!mounted.current) return
+    setPending(false)
     if (result.ok) return
     // Attribute the error by field, not by message text. The client checks the
     // name first, so a code problem only matters when the name is non-empty and

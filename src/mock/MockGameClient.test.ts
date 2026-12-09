@@ -58,21 +58,21 @@ describe('MockGameClient', () => {
     expect(Object.keys(state.players[1]).sort()).toEqual(['connected', 'hasLocked', 'id', 'isBot', 'left', 'name', 'total'])
   })
 
-  it('submitMove twice returns ok:false and leaves state unchanged', () => {
+  it('submitMove twice returns ok:false and leaves state unchanged', async () => {
     const client = startedClient()
-    expect(client.submitMove('rock')).toEqual({ ok: true })
+    expect(await client.submitMove('rock')).toEqual({ ok: true })
     const before = client.getState()
-    const result = client.submitMove('paper')
+    const result = await client.submitMove('paper')
     expect(result.ok).toBe(false)
     expect(client.getState()).toBe(before)
     expect(client.getState().myMove).toBe('rock')
   })
 
-  it('submitMove after endsAt returns ok:false', () => {
+  it('submitMove after endsAt returns ok:false', async () => {
     const client = startedClient()
     vi.setSystemTime(START + 15000) // clock passes endsAt without timers firing
     const before = client.getState()
-    const result = client.submitMove('rock')
+    const result = await client.submitMove('rock')
     expect(result.ok).toBe(false)
     expect(client.getState()).toBe(before)
   })
@@ -147,32 +147,32 @@ describe('MockGameClient', () => {
     ['empty name', ''],
     ['whitespace-only name', '   '],
     ['name over 20 chars', 'x'.repeat(21)],
-  ])('createRoom and joinRoom reject %s', (_label, name) => {
+  ])('createRoom and joinRoom reject %s', async (_label, name) => {
     const client = new MockGameClient({ rng: () => 0.5 })
-    expect(client.createRoom(name, 2).ok).toBe(false)
-    expect(client.joinRoom('ABCD', name).ok).toBe(false)
+    expect((await client.createRoom(name, 2)).ok).toBe(false)
+    expect((await client.joinRoom('ABCD', name)).ok).toBe(false)
     expect(client.getState().players).toEqual([])
   })
 
-  it.each(['', 'ABC', 'ABCDE', 'AB-D', 'AB D'])('joinRoom rejects code %j', (code) => {
+  it.each(['', 'ABC', 'ABCDE', 'AB-D', 'AB D'])('joinRoom rejects code %j', async (code) => {
     const client = new MockGameClient({ rng: () => 0.5 })
-    expect(client.joinRoom(code, 'Najah').ok).toBe(false)
+    expect((await client.joinRoom(code, 'Najah')).ok).toBe(false)
   })
 
-  it('joinRoom accepts a lowercase code and trims the name', () => {
+  it('joinRoom accepts a lowercase code and trims the name', async () => {
     const client = new MockGameClient({ rng: () => 0.5 })
-    expect(client.joinRoom('ab12', '  Najah ')).toEqual({ ok: true })
+    expect(await client.joinRoom('ab12', '  Najah ')).toEqual({ ok: true })
     const state = client.getState()
     expect(state.roomCode).toBe('AB12')
     expect(state.players.find((p) => p.id === state.youId)!.name).toBe('Najah')
     expect(state.players.length).toBeGreaterThanOrEqual(2)
   })
 
-  it('startGame fails with fewer than 2 players', () => {
+  it('startGame fails with fewer than 2 players', async () => {
     const client = new MockGameClient({ rng: () => 0.5 })
     client.createRoom('Najah', 0)
     const before = client.getState()
-    expect(client.startGame().ok).toBe(false)
+    expect((await client.startGame()).ok).toBe(false)
     expect(client.getState()).toBe(before)
     expect(client.getState().phase).toBe('lobby')
   })
@@ -190,6 +190,53 @@ describe('MockGameClient', () => {
     listener.mockClear()
     client.submitMove('rock')
     expect(listener).not.toHaveBeenCalled()
+  })
+
+  describe('lobby management and leave', () => {
+    it('addBot appends a bot with a unique id and name in the lobby', async () => {
+      const client = setup(1)
+      expect(await client.addBot()).toEqual({ ok: true })
+      const { players } = client.getState()
+      expect(players).toHaveLength(3)
+      expect(new Set(players.map((p) => p.id)).size).toBe(3)
+      expect(new Set(players.map((p) => p.name)).size).toBe(3)
+      expect(players[2].isBot).toBe(true)
+    })
+
+    it('addBot fails when the room is full or the game has started', async () => {
+      const full = setup(8)
+      expect((await full.addBot()).ok).toBe(true)
+      expect(full.getState().players).toHaveLength(10)
+      expect((await full.addBot()).ok).toBe(false)
+      expect(full.getState().players).toHaveLength(10)
+      const started = startedClient()
+      expect((await started.addBot()).ok).toBe(false)
+    })
+
+    it('removeBot removes a bot, rejects humans, unknown ids and started games', async () => {
+      const client = setup(2)
+      expect(await client.removeBot('bot-1')).toEqual({ ok: true })
+      expect(client.getState().players.map((p) => p.id)).toEqual(['you', 'bot-2'])
+      expect((await client.removeBot('you')).ok).toBe(false)
+      expect((await client.removeBot('nope')).ok).toBe(false)
+      await client.startGame()
+      expect((await client.removeBot('bot-2')).ok).toBe(false)
+    })
+
+    it('leave returns to the empty state and cancels timers', async () => {
+      const client = startedClient()
+      const listener = vi.fn()
+      client.subscribe(listener)
+      client.leave()
+      expect(listener).toHaveBeenCalled()
+      const state = client.getState()
+      expect(state.roomCode).toBe('')
+      expect(state.players).toEqual([])
+      expect(state.phase).toBe('lobby')
+      listener.mockClear()
+      vi.advanceTimersByTime(60000)
+      expect(listener).not.toHaveBeenCalled()
+    })
   })
 
   describe('reveal auto-advance', () => {
