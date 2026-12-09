@@ -297,12 +297,15 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
     case 'playAgain': {
       if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'finished') return fail(room, 'Game is not finished')
-      // Left seats go; disconnected humans keep their seat and the lobby grace runs from disconnectedAt.
+      // Left seats go. Disconnected humans keep their seat and get a fresh lobby grace from now, so a
+      // player who was away for a long time mid-game can still come back to the lobby.
       const lobby: Room = {
         ...room,
         phase: 'lobby', round: 0, modifiers: [], moves: {}, botPlan: {},
         endsAt: null, revealUntil: null, history: [], lastResult: null, winnerIds: [], finishedAt: null,
-        seats: room.seats.filter((s) => !s.left).map((s) => ({ ...s, total: 0 })),
+        seats: room.seats
+          .filter((s) => !s.left)
+          .map((s) => ({ ...s, total: 0, disconnectedAt: s.disconnectedAt === null ? null : now })),
       }
       return { room: settle(lobby, now) }
     }

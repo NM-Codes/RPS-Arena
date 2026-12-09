@@ -27,7 +27,7 @@ describe('normalizeCode', () => {
   it('uppercases valid codes', () => {
     expect(normalizeCode('x3p2')).toBe('X3P2')
   })
-  it.each(['ABC', 'ABCDE', 'AB-D', ''])('returns null for %j', (raw) => {
+  it.each(['ABC', 'ABCDE', 'AB-D', '', 'AB0D', 'ABOD', 'AB1D', 'ABID', 'ab1d'])('returns null for %j', (raw) => {
     expect(normalizeCode(raw)).toBeNull()
   })
 })

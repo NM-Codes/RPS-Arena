@@ -14,6 +14,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   const [nameError, setNameError] = useState('')
   const [codeError, setCodeError] = useState('')
   const [pending, setPending] = useState(false)
+  const [dismissedNotice, setDismissedNotice] = useState('')
   const mounted = useRef(true)
 
   useEffect(() => {
@@ -33,6 +34,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   async function create(e: FormEvent) {
     e.preventDefault()
     if (pending) return
+    setDismissedNotice(state.notice)
     setNameError('')
     setCodeError('')
     setPending(true)
@@ -47,6 +49,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   async function join(e: FormEvent) {
     e.preventDefault()
     if (pending) return
+    setDismissedNotice(state.notice)
     setNameError('')
     setCodeError('')
     setPending(true)
@@ -59,7 +62,12 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   }
 
   // The client also reports a failed join as a notice; the field error already says it, so show it once.
-  const notice = state.notice === nameError || state.notice === codeError ? '' : state.notice
+  // Once the client has cleared its notice, forget the dismissal so the same text can show again later.
+  if (state.notice === '' && dismissedNotice !== '') setDismissedNotice('')
+  // A notice left over from an earlier attempt ('Room not found' after a failed resume) is hidden once the
+  // user submits again; a different, newer notice still shows.
+  const notice =
+    state.notice === nameError || state.notice === codeError || state.notice === dismissedNotice ? '' : state.notice
   const connecting = pending || (state.connection === 'connecting' && state.roomCode === '')
 
   return (

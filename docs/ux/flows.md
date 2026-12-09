@@ -117,8 +117,8 @@ Not verified:
 
 ## Known UI gaps
 
-- A failed join leaves its notice (for example "Room not found") in the Home status region even after a later
-  attempt fails with a different field error.
+- (Fixed) A notice left over from an earlier attempt, for example "Room not found" after a failed resume, is now hidden
+  once the user submits again; a newer, different notice still shows.
 
 ## To replace later
 
