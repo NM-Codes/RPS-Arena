@@ -85,6 +85,12 @@ export class Room extends DurableObject<Env> {
       return
     }
 
+    if (msg.type === 'sync') {
+      // advanceTime above already applied (and broadcast) anything overdue.
+      send(ws, { type: 'ack', reqId: msg.reqId })
+      return
+    }
+
     const error = await this.apply(toAction(msg, playerId))
     send(ws, error === undefined ? { type: 'ack', reqId: msg.reqId } : { type: 'ack', reqId: msg.reqId, error })
     if (msg.type === 'leave' && error === undefined) {

@@ -41,6 +41,11 @@ const CREATE_FAILED = 'Could not create a room, try again'
 export const ALREADY_IN_ROOM = 'Already in a room'
 
 export const PING_INTERVAL_MS = 25_000
+/**
+ * While a round or reveal is running the client nudges the room this often. Cloudflare alarms can
+ * arrive tens of seconds late; any message makes the room apply overdue timers and broadcast them.
+ */
+export const SYNC_INTERVAL_MS = 4_000
 export const REQUEST_TIMEOUT_MS = 10_000
 export const BACKOFF_BASE_MS = 500
 export const BACKOFF_MAX_MS = 8_000
@@ -157,6 +162,7 @@ export class WebSocketGameClient implements GameClient {
   private outbox: ClientMessage[] = []
 
   private pingTimer: ReturnType<typeof setInterval> | null = null
+  private syncTimer: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempt = 0
   private disposed = false
@@ -500,12 +506,20 @@ export class WebSocketGameClient implements GameClient {
     this.pingTimer = setInterval(() => {
       if (socket === this.socket && socket.readyState === OPEN) this.trySend(socket, 'ping')
     }, PING_INTERVAL_MS)
+    this.syncTimer = setInterval(() => {
+      const timed = this.state.phase === 'choosing' || this.state.phase === 'reveal'
+      if (timed && socket === this.socket && this.ready && socket.readyState === OPEN) void this.request({ type: 'sync' })
+    }, SYNC_INTERVAL_MS)
   }
 
   private stopPing(): void {
     if (this.pingTimer !== null) {
       clearInterval(this.pingTimer)
       this.pingTimer = null
+    }
+    if (this.syncTimer !== null) {
+      clearInterval(this.syncTimer)
+      this.syncTimer = null
     }
   }
 
