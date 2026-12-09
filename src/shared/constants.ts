@@ -1,0 +1,11 @@
+export const ROUND_MS = 15000
+export const REVEAL_MS = 30000
+export const LOBBY_GRACE_MS = 60000
+export const EMPTY_ROOM_MS = 1800000
+export const FINISHED_ROOM_MS = 3600000
+export const MIN_PLAYERS = 2
+export const MAX_PLAYERS = 10
+export const BOT_MIN_DELAY_MS = 1000
+export const BOT_MAX_DELAY_MS = 10000
+export const BOT_NAMES = ['Botty', 'Robo', 'Clank', 'Pixel', 'Gizmo', 'Turbo', 'Nova', 'Zap']
+export const NAME_MAX = 20
