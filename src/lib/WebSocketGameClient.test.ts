@@ -5,6 +5,7 @@ import {
   ALREADY_IN_ROOM,
   CONNECTION_LOST,
   PING_INTERVAL_MS,
+  SYNC_INTERVAL_MS,
   REPLACED_NOTICE,
   REQUEST_TIMEOUT_MS,
   ROOM_GONE_NOTICE,
@@ -313,6 +314,33 @@ describe('WebSocketGameClient: requests and acks', () => {
     expect(client.getState()).toBe(before)
     vi.advanceTimersByTime(PING_INTERVAL_MS)
     expect(socket.sent.filter((s) => s === 'ping')).toHaveLength(2)
+  })
+
+  it('nudges the room with a sync every few seconds only while a round or reveal is running', async () => {
+    const { socket } = await joined()
+    const syncs = () => socket.messages().filter((m) => m.type === 'sync')
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS * 3)
+    expect(syncs()).toHaveLength(0) // lobby: nothing to time
+    socket.receive({ type: 'state', state: view({ round: 1, phase: 'choosing', endsAt: 1_015_000 }), serverNow: 1_000_000 })
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS)
+    expect(syncs()).toHaveLength(1)
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS * 2)
+    expect(syncs()).toHaveLength(3)
+    socket.receive({ type: 'state', state: view({ round: 1, phase: 'reveal' }), serverNow: 1_000_000 })
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS)
+    expect(syncs()).toHaveLength(4)
+    socket.receive({ type: 'state', state: view({ round: 10, phase: 'finished' }), serverNow: 1_000_000 })
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS * 3)
+    expect(syncs()).toHaveLength(4)
+  })
+
+  it('stops syncing once the socket is gone', async () => {
+    const { socket, client } = await joined()
+    socket.receive({ type: 'state', state: view({ round: 1, phase: 'choosing', endsAt: 1_015_000 }), serverNow: 1_000_000 })
+    client.leave()
+    const before = socket.messages().filter((m) => m.type === 'sync').length
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS * 5)
+    expect(socket.messages().filter((m) => m.type === 'sync').length).toBe(before)
   })
 })
 
