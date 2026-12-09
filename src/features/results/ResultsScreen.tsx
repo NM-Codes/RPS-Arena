@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import { formatPoints } from '../../lib/format'
+import { presenceLabel } from '../../lib/presence'
+import { isHost } from '../lobby/rules'
 import { ordinal, rankStandings, resultsAnnouncement, resultsHeadline } from './standings'
 
 export function ResultsScreen() {
@@ -51,6 +53,7 @@ export function ResultsScreen() {
         <ol className="flex flex-col gap-2">
           {ranked.map(({ player, rank }) => {
             const you = player.id === youId
+            const presence = presenceLabel(player)
             const winner = state.winnerIds.includes(player.id)
             return (
               <li
@@ -73,6 +76,7 @@ export function ResultsScreen() {
                       AI
                     </span>
                   )}
+                  {presence && <span className="text-sm text-muted">{presence}</span>}
                   {winner && (
                     <span className="rounded-full bg-win px-2 text-xs font-semibold text-bg">
                       {shared ? 'Shared win' : 'Winner'}
@@ -89,7 +93,11 @@ export function ResultsScreen() {
         </ol>
       </section>
 
-      <Button onClick={() => client.playAgain()}>Play again</Button>
+      {isHost(state) ? (
+        <Button onClick={() => client.playAgain()}>Play again</Button>
+      ) : (
+        <p className="glass rounded-lg px-4 py-3 text-muted">Waiting for the host to play again</p>
+      )}
     </main>
   )
 }

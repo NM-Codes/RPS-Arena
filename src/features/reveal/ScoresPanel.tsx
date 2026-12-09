@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { MOVES, type PlayerView, type RoundResult } from '../../types/game'
 import { formatPoints, formatSigned } from '../../lib/format'
+import { presenceLabel } from '../../lib/presence'
 import { rankStandings } from '../results/standings'
 import { MOVE_META } from '../game/moves'
 
@@ -25,6 +26,7 @@ export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
         <ol className="flex flex-col gap-1">
           {standings.map(({ player: p, rank }) => {
             const you = p.id === youId
+            const presence = presenceLabel(p)
             return (
               <li
                 key={p.id}
@@ -36,6 +38,7 @@ export function ScoresPanel({ players, youId, history }: ScoresPanelProps) {
                 <span className="min-w-0 flex-1 font-medium break-words">
                   {p.name}
                   {you && <span className="ml-2 text-xs font-semibold text-neon">You</span>}
+                  {presence && <span className="ml-2 text-sm text-muted">{presence}</span>}
                 </span>
                 <span className="font-mono tabular-nums">{formatPoints(p.total)}</span>
               </li>

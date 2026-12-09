@@ -1,47 +1,84 @@
 # Player flow and screen states
 
-Prototype status: all game logic runs in the browser against `MockGameClient`. The UI talks only to the
-`GameClient` interface (`src/lib/gameClient.ts`). Routing is state-driven in `src/App.tsx`: no room code means
-Home (or Rules); otherwise the screen follows `state.phase`.
+Status: multiplayer. The Worker and a `Room` Durable Object are the referee; the UI talks only to the
+`GameClient` interface (`src/lib/gameClient.ts`), implemented by `WebSocketGameClient`. Routing is state-driven in
+`src/App.tsx`: no room code means Home (or Rules); otherwise the screen follows `state.phase`. A
+`ConnectionBanner` sits above every room screen while the socket is down.
 
 ## Flow
 
 Home -> Lobby -> Game (choose, lock in) -> Reveal -> (next round: Game ...) -> Results -> Play again -> Lobby.
 
-The mock game has 10 rounds and a 15 s timer per round. "Play again" returns to the Lobby of the same room.
-Rules is reachable from Home only and has a Back button.
+- **Create:** Home, enter a name, "Create room". The lobby shows the 4-character room code; the creator is the host.
+- **Join:** Home, enter the code and a name, "Join room". The player lands in the same lobby. Share the code with
+  "Copy code" in the lobby.
+- A game has 10 rounds and a 15 s timer per round. A round reveals early once every player who counts has locked
+  in. The reveal stays until a player presses the button (that button advances the room for everyone; a second
+  press in the same reveal does nothing).
+- "Play again" (host only) returns everyone to the Lobby of the same room.
+- Rules is reachable from Home only and has a Back button.
 
 ## Screens
 
-**Home** (`features/home`). Purpose: create a room (name) or join one (code + name). States: field errors
-("Name is required", etc.) shown under the field with `role="alert"`, `aria-invalid` and focus moved to the
-offending input. No loading state (mock calls are synchronous).
+**Home** (`features/home`). Purpose: create a room (name) or join one (code + name). States: a "Connecting…"
+status while a create or join is pending (both buttons disabled); field errors shown under the field with
+`role="alert"`, `aria-invalid` and focus moved to the offending input; a notice region for messages that are not a
+field error (for example "You joined from another tab or device", shown when this tab was replaced).
+
+Error mapping (`joinErrorField` in `src/shared/errors.ts`): errors about the room go under the **room code** field
+and focus it: "Room not found", "Room is full", "Game already started", "Enter a 4-character room code". Everything
+else on join (such as "Name is required", "Name already taken", connection errors) goes under the **name** field.
+Create has no code field, so every create error is shown under the name field.
 
 **Rules** (`features/rules`). Three numbered steps explaining pick / reveal / score (`b / n`). Static.
 
-**Lobby** (`features/lobby`). Purpose: show the room code and players, start the game. States: "Start game" is
-disabled below the minimum player count, with the reason in a hint linked by `aria-describedby`; start errors
-appear as `role="alert"`; "Copy code" reports success or clipboard failure in a `role="status"` region.
-Empty state: not reachable with the mock (the creator is always listed).
+**Lobby** (`features/lobby`). Purpose: show the room code and players, start the game. Each row shows the name
+plus labels: `Host`, `You`, `AI` (bot) and `Disconnected` (a human whose socket is gone but whose seat is kept).
+Two views:
+- Host: "Add bot" (aria-disabled at 10 players or when no bot names are left, with the reason in a hint), a
+  "Remove" button on every bot row, and "Start game", which is disabled below the minimum player count with the
+  reason in a hint linked by `aria-describedby`. Bots count as players. Add/remove results are announced in a
+  `role="status"` region ("Added Botty", "Removed Botty") and focus moves to a sensible neighbour after a remove.
+  Start and bot errors appear as `role="alert"`.
+- Guest: no controls except "Copy code" and "Leave"; a card says "Waiting for the host to start". If the host
+  leaves, the earliest-joined connected human becomes host and the host controls appear (code in `engine.ts`; not
+  exercised in the browser).
+"Copy code" reports success or clipboard failure in a `role="status"` region. The list is never empty (the
+creator is always in it).
 
 **Game** (`features/game`). Purpose: pick a move and lock it in before the timer ends. Parts: round heading,
 modifier banner, timer, move picker, lock-in status dots. Deliberately no scores or history here, to keep the
 choice uncluttered; they are shown on the Reveal screen. States:
 - Choosing: "Lock in" disabled until a move is picked; hint text changes ("Locking in is final").
 - Locked: picker replaced by a "Locked in: X / Waiting for N players" card.
-- Timed out: picker and button disabled, heading "Time is up", hint says the round scores 0. In the browser
-  run the reveal followed so quickly that this state was not seen on screen.
-- Submit error: `role="alert"` under the button (code path exists; mock never returns it).
+- Timed out: picker and button disabled, heading "Time is up", hint says the round scores 0. This state was seen only in the earlier mock-based
+  browser pass, not re-checked with the multiplayer server.
+- Submit error: `role="alert"` under the button (code path exists; not seen in the browser).
+- A player who dropped shows `away` in the lock-in dots (seen in the browser).
 
 **Reveal** (`features/reveal`). Purpose: show how many players picked each move, your calculation and
 everyone's points, then the running scores. Distribution bar plus a text list with the same numbers. A "Scores"
 section (standings with shared ranks, and a table of past rounds' move counts; empty state "No rounds played yet.")
 sits beside the result at 1024px and wider, and below it (above the Next button) on narrower screens. States: "didn't lock in" variant
 (0 points, red note); fallback "Waiting for results..." if there is no result yet (guard only). The reveal
-stays until the player presses the button; the mock auto-advances after 30 s as a fallback.
+stays until a player presses the button; the server auto-advances after 30 s (`REVEAL_MS`) as a fallback.
 
 **Results** (`features/results`). Purpose: final ranking. Ties share a rank and show "Winner" on each winner, or "Shared win" on a tie;
-negative totals are formatted with a real minus sign. "Play again" restarts.
+negative totals are formatted with a real minus sign. "Play again" is shown only to the host; everyone else sees "Waiting for the host to play again". A player who has
+left or dropped gets a presence label next to their name.
+
+## Reconnect, leave and tabs
+
+- The seat (room code, player id, token) is kept in `localStorage` under `rps-arena:session`. A reload resumes the
+  same player: in a round the player is still in the same room with their move state (a locked-in move shows as
+  "Locked in").
+- When the socket drops, the client shows `ConnectionBanner`: "Reconnecting…" with a "Leave room" button, above
+  the current screen (in the page flow, so it never covers content). It retries with backoff (0.5 s up to 8 s) and
+  has no attempt cap; "Leave room" is the way out. On success the banner disappears and the screen is current again.
+- Other players see the dropped human as `Disconnected` in the lobby, and as `away` in the game dots and on Results.
+- "Leave" in the lobby and "Leave room" in the banner clear the stored seat, return to Home and focus its heading.
+- Opening the same player in a second tab or device takes the seat: the first tab goes back to Home with the notice
+  "You joined from another tab or device" and does not reconnect (it does not fight for the seat).
 
 ## Accessibility actually implemented
 
@@ -58,34 +95,34 @@ negative totals are formatted with a real minus sign. "Play again" restarts.
 
 ## Verified and not verified
 
-Verified: `npm run lint`, `npx tsc -b`, `npm run build`, `npm test` (see the task report for output); a browser
-pass at 375 px and 1280 px (Playwright, Chromium) covering Home (empty-name error), Lobby, a full 10-round game
-to Results, Play again, keyboard lock-in (Tab, arrows, Enter), and one timed-out round. No console errors or
-warnings. After moving the scores to the Reveal screen, the Game and Reveal screens were re-checked at 375 px and
-1280 px (no scores on Game; Scores section on Reveal, no horizontal overflow); the rest of that pass predates it.
+Verified in the browser (Playwright, Chromium, local `wrangler dev` + Vite, two separate browser contexts):
+create, join with code and name, lobby for host and guest, add bot, start, rounds through the early reveal,
+a guest reload mid-round (same player, locked-in state kept, no "another tab" notice), a full 10 rounds to
+Results (Winner badge, Play again for the host only), Play again back to the lobby on both sides; `Disconnected`
+(lobby) and `away` (game) after a guest closed its browser context; error mapping (Room not found, short code,
+Name already taken, Name is required, Game already started) with focus on the right field; second tab taking the
+seat (first tab shows the notice and stays on Home); `Reconnecting…` banner with "Leave room", recovery after the
+socket was allowed again, and Leave room clearing the seat; Lobby, Round and Results at 375 px and 1280 px.
+Not re-run for multiplayer (results from the mock era): `npm run lint`, `npx tsc -b`, `npm run build`, `npm test`, keyboard lock-in, a timed-out round.
 
 Not verified:
 - No real screen-reader run (VoiceOver, NVDA, TalkBack). Live-region behaviour is by construction and the
   accessibility tree only.
 - Shared-win and negative totals are unit-tested only; not seen in the browser.
-- The null-result fallback on Reveal is unreachable through the mock.
-- Error path of `submitMove` and `startGame` not exercised in the browser.
+- The null-result fallback on Reveal is unreachable in practice.
+- A real network outage: `context.setOffline` did not drop an already open WebSocket in Chromium, so the
+  banner was tested by closing the socket through Playwright's WebSocket routing instead.
+- Host handover when the host leaves; the 60 s lobby grace (`LOBBY_GRACE_MS`) for a disconnected player.
 - `prefers-reduced-motion` not toggled in the browser; contrast ratios not measured; no real touch device.
-- Join flow (entering a code) not exercised in the browser.
 
-## Prototype deviations
+## Known UI gaps
 
-- Join creates a room with 2 bots and Create with 3. The bot count is not adjustable in the UI (the spec
-  said 3-5, adjustable).
-- Each bot re-draws its strategy on every lock-in instead of keeping a stable behaviour.
-- The reveal auto-advances to the next round after 30 s (`revealAutoAdvanceMs` in `MockGameClient`).
+- A failed join leaves its notice (for example "Room not found") in the Home status region even after a later
+  attempt fails with a different field error.
 
 ## To replace later
 
-- `MockGameClient` (`src/mock/`, whole folder is temporary: bots, modifiers, scoring) -> WebSocket client
-  implementing the same `GameClient` interface. Real network adds loading, disconnect and error states that
-  do not exist yet. `ClientResult` is synchronous and will probably need to become async.
-- Home treats `roomCode === ''` as "no room"; a real client needs an explicit connection/room state.
+- `MockGameClient` (`src/mock/`) is kept only as a test double and can be removed when the tests no longer need it.
 - Vendored beUI files: `src/components/motion/bottom-sheet.tsx` (**currently unused** since the scores moved to
   the Reveal screen; removable together with the `motion` dependency) and its helpers in `src/lib/`
   (`ease.ts`, `focusable.ts`, `layers.ts`, `touch.ts`, `scroll-lock.ts`, `presence-gate.tsx`, `i18n.tsx`,
