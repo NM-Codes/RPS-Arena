@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
+import { settle } from '../../lib/gameClient'
 import { useCountdown } from '../../hooks/useNow'
 import type { Move } from '../../types/game'
 import { ModifierBanner } from './ModifierBanner'
@@ -42,7 +43,16 @@ function RoundView() {
   const seconds = useCountdown(state.endsAt)
   const [draft, setDraft] = useState<Move | null>(null)
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const lockedRef = useRef<HTMLDivElement>(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const locked = state.myMove
   const timeUp = state.endsAt !== null && seconds === 0
@@ -53,9 +63,12 @@ function RoundView() {
     setError('')
   }
 
-  function lockIn() {
-    if (draft === null) return
-    const result = client.submitMove(draft)
+  async function lockIn() {
+    if (draft === null || submitting) return
+    setSubmitting(true)
+    const result = await settle(() => client.submitMove(draft))
+    if (!mounted.current) return
+    setSubmitting(false)
     if (!result.ok) {
       setError(result.error)
       return

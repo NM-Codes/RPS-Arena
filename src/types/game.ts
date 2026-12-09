@@ -5,12 +5,16 @@ export type Modifier = { move: Move; value: number }
 
 export type Phase = 'lobby' | 'choosing' | 'reveal' | 'finished'
 
+export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting'
+
 export type PlayerView = {
   id: string
   name: string
   isBot: boolean
   hasLocked: boolean
   total: number
+  connected: boolean
+  left: boolean
 }
 
 export type RoundResult = {
@@ -30,6 +34,9 @@ export type GameState = {
   endsAt: number | null
   players: PlayerView[]
   youId: string
+  hostId: string
+  connection: ConnectionStatus
+  notice: string
   /** Locked move only; null before lock-in. */
   myMove: Move | null
   history: RoundResult[]
@@ -37,3 +44,6 @@ export type GameState = {
   /** Empty until phase === 'finished'. */
   winnerIds: string[]
 }
+
+/** What the server sends; the client adds `connection` and `notice`. */
+export type GameView = Omit<GameState, 'connection' | 'notice'>

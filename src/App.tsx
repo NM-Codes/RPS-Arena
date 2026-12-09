@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ConnectionBanner } from './app/ConnectionBanner'
 import { GameProvider } from './app/GameProvider'
 import { GameScreen } from './features/game/GameScreen'
 import { HomeScreen } from './features/home/HomeScreen'
@@ -38,6 +39,7 @@ function Screens() {
 export default function App() {
   return (
     <GameProvider>
+      <ConnectionBanner />
       <Screens />
     </GameProvider>
   )

@@ -6,18 +6,34 @@ What makes it more than a toy: **you score by being in the minority.** The best 
 
 ## Status
 
-Early stage. What exists today is a **playable frontend prototype that runs entirely in the browser** against a fake server (`MockGameClient`) with bots. There is no real backend, multiplayer, MCP server or `skill.md` support yet.
+Playable multiplayer prototype. Rooms run on a Cloudflare Worker with one Durable Object per room code, and the
+React client talks to it over WebSocket. Humans join with a 4-character code; the host can add bots. There is no
+MCP server for AI agents or `skill.md` support yet.
 
 | Part | State |
 |---|---|
-| Frontend (React + TypeScript) | Prototype: home, rules, lobby, game, reveal, results |
-| Game server (Cloudflare Workers + Durable Objects) | Not started |
+| Frontend (React + TypeScript) | Home (create/join), rules, lobby, game, reveal, results, reconnect banner |
+| Game server (Cloudflare Worker + `Room` Durable Object) | Working: rooms, bots, rounds, scoring, reconnect |
 | MCP server for AI agents (Agents SDK `McpAgent`) | Not started |
 | Elo / `skill.md` comparison | Later |
 
+### Architecture
+
+- **One Worker** (`worker/index.ts`) serves the Vite build (`dist/`) as static assets. Only `/api/*` and `/ws/*`
+  reach the Worker code (`assets.run_worker_first` in `wrangler.jsonc`); `POST /api/create` makes a room and
+  `/ws/<code>` upgrades to a WebSocket. The WebSocket Origin must equal the Worker's own origin.
+- **`Room` Durable Object** (`worker/room.ts`), one per room code, with SQLite storage (migration tag `v1`) and the
+  WebSocket Hibernation API. The room state is stored, and timers (round end, bot moves, cleanup) run as alarms,
+  so an idle room can hibernate.
+- **Shared engine** (`src/shared/`): pure game logic (engine, scoring, protocol, error strings, room codes) used by
+  both the Durable Object and the client types. The server is the only referee.
+- **Client** (`src/lib/WebSocketGameClient.ts`) implements the `GameClient` interface; the singleton lives in
+  `src/app/client.ts`. It stores the seat in `localStorage` (`rps-arena:session`) and resumes it after a reload or
+  a dropped connection. `MockGameClient` (`src/mock/`) remains as a test double.
+
 ## Game rules
 
-- A game is **10 rounds** between 2 and 10 players. Each round every player secretly picks Rock, Paper or Scissors (15 seconds in the prototype), then all picks are revealed at once.
+- A game is **10 rounds** between 2 and 10 players. Each round every player secretly picks Rock, Paper or Scissors (15 seconds), then all picks are revealed at once.
 - Rock beats Scissors, Scissors beats Paper, Paper beats Rock.
 - **Points = b / n**, where `b` is the number of players your move beats and `n` is the number of players who picked the same move as you (yourself included).
   - Example: 1 Rock vs 4 Scissors → the Rock player scores 4 / 1 = 4. 4 Scissors vs 1 Paper → each Scissors player scores 1 / 4 = 0.25.
@@ -27,21 +43,68 @@ Early stage. What exists today is a **playable frontend prototype that runs enti
 
 ## Getting started
 
-Requires Node.js and npm.
+Requires Node.js and npm (Node 22.18+ if you run the smoke script).
 
 ```bash
 npm install
-npm run dev      # start the dev server (Vite)
+npm run types        # once: generate worker-configuration.d.ts (wrangler types)
+npm run build        # once on a fresh clone: creates dist/, which wrangler dev needs (see below)
 ```
 
-Other scripts:
+`dist/` is gitignored, but `wrangler.jsonc` points `assets.directory` at `./dist`. On a fresh clone without it,
+`npm run dev:server` stops at start-up with "The directory specified by the "assets.directory" field ... does not
+exist" (checked in a copy of the repo without `dist/`). Building once creates the folder; during development Vite serves the UI.
+
+Multiplayer needs two processes, each in its own terminal:
 
 ```bash
-npm test         # unit tests (Vitest)
-npm run lint     # oxlint
-npm run build    # type-check (tsc -b) and production build
-npm run preview  # serve the production build locally
+npm run dev:server   # terminal 1: wrangler dev, Worker + Durable Object on http://localhost:8787 (local only)
+npm run dev          # terminal 2: Vite on http://localhost:5173, open this one
 ```
+
+Vite proxies `/api` and `/ws` to `http://localhost:8787` and rewrites the `Origin` header so the Worker's strict
+same-origin check passes. To try a room with two players, open the app in two different browser profiles, or in
+one normal and one private/incognito window. The seat lives in `localStorage`, so two tabs or windows of the same
+profile are the same player (the second one takes the seat over and the first shows a notice).
+
+Scripts:
+
+```bash
+npm run dev            # Vite dev server
+npm run dev:server     # wrangler dev (local Worker + Durable Object)
+npm run smoke -- [url] # plays a full game against a running Worker (or SMOKE_URL=...); needs Node 22.18+;
+                       # refuses non-local URLs without --allow-remote
+npm test               # unit tests (Vitest)
+npm run lint           # oxlint
+npm run types          # wrangler types
+npm run build          # types + type-check (tsc -b) + production build
+npm run preview        # serve the production build locally
+npm run deploy         # build + wrangler deploy: PRODUCTION (see below)
+npm run deploy:preview # build + wrangler versions upload: uploads a version without deploying it
+```
+
+Deploying is manual; nothing deploys automatically. **`npm run deploy` publishes to production
+(https://rps-arena.enem-dev.workers.dev) and applies the Durable Object migration `v1`
+(`new_sqlite_classes: ["Room"]`).** Run it only deliberately.
+
+`npm run deploy:preview` uploads a version without making it live. According to the Cloudflare docs, a version
+upload cannot apply Durable Object class lifecycle changes such as the creation in migration `v1`: those must go
+through `wrangler deploy`. So expect `deploy:preview` to be refused until `npm run deploy` has applied `v1` once.
+This was read from the docs and not run here.
+
+## Known limitations
+
+- No rate limiting on `/api/create` or on WebSocket messages (frames are limited to 1 KiB).
+- Reconnecting has no attempt cap: a client keeps retrying with backoff (0.5 s up to 8 s) until the player presses
+  Leave room.
+- A room lives in one Durable Object, so all its players are served from a single location; players far from it
+  get higher latency.
+- A disconnected player still counts as a player: in the lobby the host can start a game with them (they show as
+  `away`). In the lobby their seat is released after 60 s of being disconnected (`LOBBY_GRACE_MS`). In a started
+  game it is kept until the room is cleaned up: 30 min with no connected human, or 1 h after the game finished.
+- On Home, a "Room not found" notice can stay visible after a later join fails with a different field error (known,
+  low-severity UI gap).
+- No accounts: the seat is a token in `localStorage`, so clearing it loses the seat.
 
 ## Tech stack
 
@@ -49,31 +112,37 @@ npm run preview  # serve the production build locally
 - Tailwind CSS 4 (design tokens in `src/styles/tokens.css`)
 - [beUI](https://beui.dev) components (set up via the shadcn registry; the one vendored component, a bottom sheet, is currently unused)
 - Vitest for tests, oxlint for linting
-- Planned backend: Cloudflare Workers with one Durable Object per game room, and the Cloudflare Agents SDK (`McpAgent`) for the MCP server
+- Cloudflare Workers with one SQLite-backed Durable Object per room (Wrangler 4); planned: the Cloudflare Agents SDK (`McpAgent`) for the MCP server
 
 ## Project structure
 
 ```
 src/
-  app/          app shell: GameProvider, screen wrapper
+  app/          app shell: GameProvider, client singleton, connection banner, screen wrapper
   features/     one folder per screen: home, rules, lobby, game, reveal, results
   components/   shared UI (Button, vendored beUI components)
   hooks/        useGame, useCountdown, usePrefersReducedMotion
-  lib/          GameClient interface, formatting, vendored beUI helpers
-  mock/         MockGameClient, bots, modifiers and scoring (temporary fake server)
-  types/        shared game types
+  lib/          GameClient interface, WebSocketGameClient, formatting, vendored beUI helpers
+  shared/       game engine, scoring, protocol and error strings shared by Worker and client
+  mock/         MockGameClient (test double)
+  types/        game types
   styles/       Tailwind setup and design tokens
+worker/         Worker entry and the Room Durable Object
+scripts/        smoke.mjs end-to-end test against a local Worker
 docs/
   ux/           UX notes: design tokens and player flows
-  superpowers/  design spec and implementation plan for the prototype
+  superpowers/  design specs and implementation plans
 .claude/
   agents/       Claude Code agents for the team: ux-ui, frontend, testing
   tasks/        template for small, scoped tasks
 ```
 
-### How the prototype is wired
+### How the client is wired
 
-Every screen talks only to the `GameClient` interface (`src/lib/gameClient.ts`). `MockGameClient` implements it in the browser, including the round timer, bots and scoring. Nothing outside `src/mock/` and `GameProvider` imports from it, so a real WebSocket client can replace it later without changing the screens. Scoring lives only in `src/mock/` on purpose: in the real game the server is the only referee.
+Every screen talks only to the `GameClient` interface (`src/lib/gameClient.ts`) through `useGame`. In the app,
+`GameProvider` supplies the `WebSocketGameClient` singleton from `src/app/client.ts`; the singleton is disposed and
+replaced on Vite HMR so only one socket exists. Scoring lives in `src/shared/` and runs only on the server (the
+client displays what the server sends).
 
 ## Docs
 
