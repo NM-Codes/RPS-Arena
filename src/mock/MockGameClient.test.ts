@@ -55,7 +55,7 @@ describe('MockGameClient', () => {
     expect(state.history).toEqual([])
     const json = JSON.stringify(state)
     expect(json).not.toContain('"moves"')
-    expect(Object.keys(state.players[1]).sort()).toEqual(['hasLocked', 'id', 'isBot', 'name', 'total'])
+    expect(Object.keys(state.players[1]).sort()).toEqual(['connected', 'hasLocked', 'id', 'isBot', 'left', 'name', 'total'])
   })
 
   it('submitMove twice returns ok:false and leaves state unchanged', () => {

@@ -6,9 +6,9 @@
  */
 import type { ClientResult, GameClient } from '../lib/gameClient'
 import type { GameState, Modifier, Move, PlayerView, RoundResult } from '../types/game'
-import { BOT_STRATEGIES } from './bots'
-import { TOTAL_ROUNDS, drawModifiers } from './modifiers'
-import { getWinners, scoreRound } from './scoring'
+import { BOT_STRATEGIES } from '../shared/bots'
+import { TOTAL_ROUNDS, drawModifiers } from '../shared/modifiers'
+import { getWinners, scoreRound } from '../shared/scoring'
 
 type Options = { rng?: () => number; roundMs?: number; now?: () => number; revealAutoAdvanceMs?: number }
 
@@ -29,6 +29,9 @@ const EMPTY_STATE: GameState = {
   endsAt: null,
   players: [],
   youId: YOU_ID,
+  hostId: YOU_ID,
+  connection: 'connected',
+  notice: '',
   myMove: null,
   history: [],
   lastResult: null,
@@ -152,13 +155,15 @@ export class MockGameClient implements GameClient {
     this.clearTimers()
     this.botMoves.clear()
     const players: PlayerView[] = [
-      { id: YOU_ID, name, isBot: false, hasLocked: false, total: 0 },
+      { id: YOU_ID, name, isBot: false, hasLocked: false, total: 0, connected: true, left: false },
       ...Array.from({ length: botCount }, (_, i) => ({
         id: `bot-${i + 1}`,
         name: BOT_NAMES[i],
         isBot: true,
         hasLocked: false,
         total: 0,
+        connected: true,
+        left: false,
       })),
     ]
     this.state = { ...EMPTY_STATE, roomCode: code, players }

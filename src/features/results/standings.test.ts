@@ -3,7 +3,7 @@ import type { PlayerView } from '../../types/game'
 import { ordinal, rankStandings, resultsAnnouncement, resultsHeadline } from './standings'
 
 function p(id: string, total: number, name = id): PlayerView {
-  return { id, name, isBot: false, hasLocked: false, total }
+  return { id, name, isBot: false, hasLocked: false, total, connected: true, left: false }
 }
 
 describe('rankStandings', () => {
