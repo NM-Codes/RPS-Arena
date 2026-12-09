@@ -1,0 +1,11 @@
+{
+  // Static hosting of the Vite build (dist/) on Cloudflare Workers.
+  // Worker names must be lowercase, so "RPS-Arena" becomes "rps-arena".
+  "name": "rps-arena",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": "./dist",
+    // The app switches screens in React, so unknown paths must return index.html.
+    "not_found_handling": "single-page-application"
+  }
+}
