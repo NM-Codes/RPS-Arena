@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { newRoom, nextDueAt, step, tick, viewFor } from '../src/shared/engine'
 import type { Action, Ctx, Room as RoomState } from '../src/shared/engine'
+import { ROOM_NOT_FOUND } from '../src/shared/errors'
 import { parseClientMessage } from '../src/shared/protocol'
 import type { ClientMessage, ServerMessage } from '../src/shared/protocol'
 import { ghostSeatIds, isWebSocketUpgrade, randomToken, readFrame, safeEqual, toAction } from './lib'
@@ -52,13 +53,13 @@ export class Room extends DurableObject<Env> {
     const [client, server] = Object.values(pair)
     this.ctx.acceptWebSocket(server)
     server.serializeAttachment({ playerId: null } satisfies Attachment)
-    if (!this.isOpen()) await this.fail(server, 'Room not found')
+    if (!this.isOpen()) await this.fail(server, ROOM_NOT_FOUND)
     return new Response(null, { status: 101, webSocket: client })
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (!this.isOpen()) {
-      await this.fail(ws, 'Room not found')
+      await this.fail(ws, ROOM_NOT_FOUND)
       return
     }
     const text = readFrame(message)
@@ -189,7 +190,7 @@ export class Room extends DurableObject<Env> {
    * stored and the alarm reset. Returns the engine's error, if any (state unchanged then).
    */
   private async apply(action: Action, onSuccess?: () => void): Promise<string | undefined> {
-    if (this.room === null) return 'Room not found'
+    if (this.room === null) return ROOM_NOT_FOUND
     const ctx = this.makeCtx()
     const result = step(this.room, action, ctx)
     if (result.error !== undefined) return result.error

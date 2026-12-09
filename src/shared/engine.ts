@@ -1,4 +1,5 @@
 import { BOT_STRATEGIES } from './bots'
+import { GAME_STARTED, NAME_TAKEN, ROOM_FULL } from './errors'
 import {
   BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_GRACE_MS,
   MAX_PLAYERS, MIN_PLAYERS, REVEAL_MS, ROUND_MS,
@@ -209,12 +210,12 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
   const now = ctx.now
   switch (action.type) {
     case 'join': {
-      if (room.phase !== 'lobby') return fail(room, 'Game already started')
-      if (room.seats.length >= MAX_PLAYERS) return fail(room, 'Room is full')
+      if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
+      if (room.seats.length >= MAX_PLAYERS) return fail(room, ROOM_FULL)
       if (room.seats.some((s) => s.id === action.playerId)) return fail(room, 'Already in the room')
       const v = validateName(action.name)
       if ('error' in v) return fail(room, v.error)
-      if (room.seats.some((s) => sameName(s.name, v.name))) return fail(room, 'Name already taken')
+      if (room.seats.some((s) => sameName(s.name, v.name))) return fail(room, NAME_TAKEN)
       const seat: Seat = {
         id: action.playerId, name: v.name, isBot: false, connected: true, left: false,
         total: 0, joinedAt: now, disconnectedAt: null,
@@ -244,8 +245,8 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
     }
     case 'addBot': {
       if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
-      if (room.phase !== 'lobby') return fail(room, 'Game already started')
-      if (room.seats.length >= MAX_PLAYERS) return fail(room, 'Room is full')
+      if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
+      if (room.seats.length >= MAX_PLAYERS) return fail(room, ROOM_FULL)
       const name = BOT_NAMES.find((n) => !room.seats.some((s) => sameName(s.name, n)))
       if (name === undefined) return fail(room, 'No more bot names available')
       const bot: Seat = {
@@ -256,13 +257,13 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
     }
     case 'removeBot': {
       if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
-      if (room.phase !== 'lobby') return fail(room, 'Game already started')
+      if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
       if (!room.seats.some((s) => s.id === action.botId && s.isBot)) return fail(room, 'Bot not found')
       return { room: settle({ ...room, seats: room.seats.filter((s) => s.id !== action.botId) }, now) }
     }
     case 'start': {
       if (action.by !== room.hostId) return fail(room, 'Only the host can do that')
-      if (room.phase !== 'lobby') return fail(room, 'Game already started')
+      if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
       if (room.seats.length < MIN_PLAYERS) return fail(room, 'At least 2 players are needed')
       const fresh: Room = {
         ...room,

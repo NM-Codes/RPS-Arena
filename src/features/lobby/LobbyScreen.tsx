@@ -3,16 +3,28 @@ import { Button } from "../../components/ui/Button";
 import { useGame } from "../../hooks/useGame";
 import { settle, type ClientResult } from "../../lib/gameClient";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../../shared/constants";
-import { canAddBot, canStart as canStartGame, isHost } from "./rules";
+import { leaveAndFocusHome } from "../../app/leave";
+import { addedPlayer, canAddBot, canStart as canStartGame, isHost, nextRemoveIndex } from "./rules";
 
 export function LobbyScreen() {
   const { state, client } = useGame();
   const [copyMessage, setCopyMessage] = useState("");
-  const [startError, setStartError] = useState("");
+  // Errors remember which host they belong to, so a host change hides them.
+  const [startErr, setStartErr] = useState({ message: "", hostId: "" });
+  const [botErr, setBotErr] = useState({ message: "", hostId: "" });
   const [starting, setStarting] = useState(false);
-  const [botError, setBotError] = useState("");
   const [botBusy, setBotBusy] = useState(false);
+  const [botMessage, setBotMessage] = useState("");
   const mounted = useRef(true);
+  const playersHeadingRef = useRef<HTMLHeadingElement>(null);
+  const addBotRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // What to do with focus once the state that follows an add/remove arrives.
+  const intent = useRef<
+    | { kind: "remove"; id: string; name: string; index: number }
+    | { kind: "add"; prevIds: Set<string> }
+    | null
+  >(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -20,6 +32,33 @@ export function LobbyScreen() {
       mounted.current = false;
     };
   }, []);
+
+  const startError = startErr.hostId === state.hostId ? startErr.message : "";
+  const botError = botErr.hostId === state.hostId ? botErr.message : "";
+
+  // Runs when the player list changes: the removed row is gone or the new bot is in.
+  useEffect(() => {
+    const it = intent.current;
+    if (!it) return;
+    const removeButtons = () =>
+      Array.from(
+        listRef.current?.querySelectorAll<HTMLButtonElement>("[data-remove-bot]") ?? [],
+      );
+    if (it.kind === "remove") {
+      if (state.players.some((p) => p.id === it.id)) return;
+      intent.current = null;
+      const buttons = removeButtons();
+      const next = nextRemoveIndex(buttons.length, it.index);
+      (next !== null ? buttons[next] : addBotRef.current ?? playersHeadingRef.current)?.focus();
+      setBotMessage(`Removed ${it.name}`);
+    } else {
+      const added = addedPlayer(it.prevIds, state.players);
+      if (!added) return;
+      intent.current = null;
+      setBotMessage(`Added ${added.name}`);
+      // Add bot stays focusable (aria-disabled) at the cap, so focus can stay on it.
+    }
+  }, [state.players]);
 
   const host = isHost(state);
   const canStart = canStartGame(state.players);
@@ -38,21 +77,43 @@ export function LobbyScreen() {
   }
 
   async function start() {
-    if (starting) return;
+    if (starting || !canStart) return;
+    setStartErr({ message: "", hostId: state.hostId });
     setStarting(true);
     const result = await settle(() => client.startGame());
     if (!mounted.current) return;
     setStarting(false);
-    setStartError(result.ok ? "" : result.error);
+    setStartErr({ message: result.ok ? "" : result.error, hostId: state.hostId });
   }
 
-  async function botAction(call: () => Promise<ClientResult>) {
+  async function botAction(
+    call: () => Promise<ClientResult>,
+    next: NonNullable<typeof intent.current>,
+  ) {
     if (botBusy) return;
+    setBotErr({ message: "", hostId: state.hostId });
+    setBotMessage("");
     setBotBusy(true);
+    intent.current = next;
     const result = await settle(call);
     if (!mounted.current) return;
     setBotBusy(false);
-    setBotError(result.ok ? "" : result.error);
+    if (!result.ok) {
+      intent.current = null;
+      setBotErr({ message: result.error, hostId: state.hostId });
+    }
+  }
+
+  function addBot() {
+    if (!addBotAllowed) return;
+    void botAction(() => client.addBot(), {
+      kind: "add",
+      prevIds: new Set(state.players.map((p) => p.id)),
+    });
+  }
+
+  function removeBot(id: string, name: string, index: number) {
+    void botAction(() => client.removeBot(id), { kind: "remove", id, name, index });
   }
 
   return (
@@ -93,57 +154,70 @@ export function LobbyScreen() {
         aria-labelledby="players-heading"
         className="flex flex-col gap-3"
       >
-        <h2 id="players-heading" className="text-lg font-semibold">
+        <h2
+          id="players-heading"
+          ref={playersHeadingRef}
+          tabIndex={-1}
+          className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon"
+        >
           Players ({state.players.length})
         </h2>
-        <ul className="flex flex-col gap-2">
-          {state.players.map((p) => (
+        <ul ref={listRef} className="flex flex-col gap-2">
+          {state.players.map((p) => {
+            const botIndex = state.players.filter((q) => q.isBot).findIndex((q) => q.id === p.id);
+            return (
             <li
               key={p.id}
-              className="flex min-h-11 items-center gap-3 glass rounded-lg px-4 py-2"
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 glass rounded-lg px-4 py-2"
             >
               <span className="min-w-0 font-medium break-words">{p.name}</span>
               {p.id === state.hostId && (
-                <span className="rounded-full border border-muted px-2 text-xs font-semibold text-text">
+                <span className="rounded-full border border-muted px-2 text-xs whitespace-nowrap shrink-0 font-semibold text-text">
                   Host
                 </span>
               )}
               {p.id === state.youId && (
-                <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">
+                <span className="rounded-full border border-neon px-2 text-xs whitespace-nowrap shrink-0 font-semibold text-neon">
                   You
                 </span>
               )}
               {p.isBot && (
-                <span className="rounded-full border border-pop bg-rosewood px-2 text-xs font-semibold text-white">
+                <span className="rounded-full border border-pop bg-rosewood px-2 text-xs whitespace-nowrap shrink-0 font-semibold text-white">
                   AI
                 </span>
               )}
               {!p.connected && (
-                <span className="text-sm text-muted">Disconnected</span>
+                <span className="text-sm whitespace-nowrap text-muted">Disconnected</span>
               )}
               {host && p.isBot && (
                 <Button
                   variant="ghost"
                   className="ml-auto px-3 text-sm"
-                  disabled={botBusy}
+                  data-remove-bot=""
+                  aria-disabled={botBusy || undefined}
                   aria-label={`Remove ${p.name}`}
-                  onClick={() => botAction(() => client.removeBot(p.id))}
+                  onClick={() => removeBot(p.id, p.name, botIndex)}
                 >
                   Remove
                 </Button>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       </section>
 
       <div className="flex flex-col gap-3">
+        <p role="status" className="sr-only">
+          {botMessage}
+        </p>
         {host ? (
           <>
             <Button
               variant="ghost"
-              onClick={() => botAction(() => client.addBot())}
-              disabled={!addBotAllowed || botBusy}
+              ref={addBotRef}
+              onClick={addBot}
+              aria-disabled={!addBotAllowed || botBusy || undefined}
               aria-describedby="bot-hint"
             >
               Add bot
@@ -162,7 +236,7 @@ export function LobbyScreen() {
             )}
             <Button
               onClick={start}
-              disabled={!canStart || starting}
+              aria-disabled={!canStart || starting || undefined}
               aria-describedby="start-hint"
             >
               Start game
@@ -183,7 +257,7 @@ export function LobbyScreen() {
             Waiting for the host to start
           </p>
         )}
-        <Button variant="ghost" onClick={() => client.leave()}>
+        <Button variant="ghost" onClick={() => leaveAndFocusHome(client)}>
           Leave
         </Button>
       </div>

@@ -8,6 +8,7 @@ import type { ClientResult, GameClient } from '../lib/gameClient'
 import type { GameState, Modifier, Move, PlayerView, RoundResult } from '../types/game'
 import { BOT_STRATEGIES } from '../shared/bots'
 import { MAX_PLAYERS } from '../shared/constants'
+import { GAME_STARTED, MOCK_INVALID_CODE, ROOM_FULL } from '../shared/errors'
 import { TOTAL_ROUNDS, drawModifiers } from '../shared/modifiers'
 import { getWinners, scoreRound } from '../shared/scoring'
 
@@ -92,13 +93,13 @@ export class MockGameClient implements GameClient {
   async joinRoom(code: string, name: string): Promise<ClientResult> {
     const parsed = validateName(name)
     if ('error' in parsed) return fail(parsed.error)
-    if (!CODE_PATTERN.test(code)) return fail('Room code must be 4 letters or digits')
+    if (!CODE_PATTERN.test(code)) return fail(MOCK_INVALID_CODE)
     this.openRoom(code.toUpperCase(), parsed.name, JOIN_BOT_COUNT)
     return { ok: true }
   }
 
   async startGame(): Promise<ClientResult> {
-    if (this.state.phase !== 'lobby') return fail('Game already started')
+    if (this.state.phase !== 'lobby') return fail(GAME_STARTED)
     if (this.state.players.length < 2) return fail('At least 2 players are needed')
     this.modifiers = drawModifiers(this.rng)
     this.openRound(1)
@@ -117,8 +118,8 @@ export class MockGameClient implements GameClient {
   }
 
   async addBot(): Promise<ClientResult> {
-    if (this.state.phase !== 'lobby') return fail('Game already started')
-    if (this.state.players.length >= MAX_PLAYERS) return fail('Room is full')
+    if (this.state.phase !== 'lobby') return fail(GAME_STARTED)
+    if (this.state.players.length >= MAX_PLAYERS) return fail(ROOM_FULL)
     const taken = new Set(this.state.players.map((p) => p.name))
     const name = BOT_NAMES.find((n) => !taken.has(n)) ?? `Bot ${this.nextBotId}`
     const bot: PlayerView = {
@@ -135,7 +136,7 @@ export class MockGameClient implements GameClient {
   }
 
   async removeBot(playerId: string): Promise<ClientResult> {
-    if (this.state.phase !== 'lobby') return fail('Game already started')
+    if (this.state.phase !== 'lobby') return fail(GAME_STARTED)
     const target = this.state.players.find((p) => p.id === playerId)
     if (!target?.isBot) return fail('Only bots can be removed')
     this.setState({ players: this.state.players.filter((p) => p.id !== playerId) })

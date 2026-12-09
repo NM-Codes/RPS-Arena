@@ -14,3 +14,14 @@ export function canStart(players: unknown[]): boolean {
 export function canAddBot(players: { isBot: boolean }[]): boolean {
   return players.length < MAX_PLAYERS && players.filter((p) => p.isBot).length < BOT_NAMES.length
 }
+
+/** Index of the Remove button to focus after one at `removedIndex` went away; null when none are left. */
+export function nextRemoveIndex(remaining: number, removedIndex: number): number | null {
+  if (remaining <= 0) return null
+  return Math.min(removedIndex, remaining - 1)
+}
+
+/** The player present in `players` but not in `prevIds` (the one just added), if any. */
+export function addedPlayer<P extends { id: string }>(prevIds: ReadonlySet<string>, players: P[]): P | undefined {
+  return players.find((p) => !prevIds.has(p.id))
+}

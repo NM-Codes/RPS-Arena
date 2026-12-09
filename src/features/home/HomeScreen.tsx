@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
-import { CONNECTION_ERROR, settle } from '../../lib/gameClient'
+import { settle } from '../../lib/gameClient'
+import { joinErrorField } from '../../shared/errors'
 
 const inputClass =
   'min-h-11 w-full glass rounded-lg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon aria-[invalid=true]:border-danger'
@@ -39,6 +40,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     // A successful create navigates away and unmounts this screen.
     if (!mounted.current) return
     setPending(false)
+    // Create has no code field, so every create error (name, connection, no free code) is shown under the name field.
     if (!result.ok) fail('name', result.error)
   }
 
@@ -52,20 +54,23 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     if (!mounted.current) return
     setPending(false)
     if (result.ok) return
-    // Attribute the error by field, not by message text. The client checks the
-    // name first, so a code problem only matters when the name is non-empty and
-    // the code is malformed (mirrors the client's 4 letters/digits rule).
-    const codeIsBad = !/^[A-Za-z0-9]{4}$/.test(code)
-    fail(result.error !== CONNECTION_ERROR && name.trim() !== '' && codeIsBad ? 'code' : 'name', result.error)
+    // Room-level errors (not found, full, already started, bad code) belong to the code field.
+    fail(joinErrorField(result.error), result.error)
   }
 
+  // The client also reports a failed join as a notice; the field error already says it, so show it once.
+  const notice = state.notice === nameError || state.notice === codeError ? '' : state.notice
   const connecting = pending || (state.connection === 'connecting' && state.roomCode === '')
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 px-4 py-10 text-text">
       <header className="flex flex-col gap-3">
         <p className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">RPS Arena</p>
-        <h1 className="text-4xl leading-tight font-bold sm:text-5xl">Three moves. No safe bets.</h1>
+        <h1
+          id="home-heading"
+          tabIndex={-1}
+          className="text-4xl leading-tight font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon sm:text-5xl"
+        >Three moves. No safe bets.</h1>
         <p className="text-lg text-muted">
           Rock, paper, scissors for up to ten players. Everyone picks in secret, and the
           smallest crowd scores the most.
@@ -79,9 +84,9 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
         </p>
         <p
           role="status"
-          className={state.notice ? 'glass rounded-lg px-4 py-3 text-sm text-text' : 'text-sm text-text'}
+          className={notice ? 'glass rounded-lg px-4 py-3 text-sm text-text' : 'text-sm text-text'}
         >
-          {state.notice}
+          {notice}
         </p>
       </div>
 

@@ -39,8 +39,8 @@ function Screens() {
 export default function App() {
   return (
     <GameProvider>
-      <Screens />
       <ConnectionBanner />
+      <Screens />
     </GameProvider>
   )
 }

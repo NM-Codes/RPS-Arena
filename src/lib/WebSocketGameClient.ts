@@ -1,6 +1,7 @@
 import type { ClientMessage, ServerMessage } from '../shared/protocol'
 import { TOTAL_ROUNDS } from '../shared/modifiers'
 import { normalizeCode } from '../shared/roomCode'
+import { INVALID_CODE } from '../shared/errors'
 import { validateName } from '../shared/validation'
 import type { GameState, GameView, Move } from '../types/game'
 import { CONNECTION_ERROR, type ClientResult, type GameClient } from './gameClient'
@@ -35,7 +36,7 @@ export const SESSION_KEY = 'rps-arena:session'
 export const CONNECTION_LOST = 'Connection lost'
 export const REPLACED_NOTICE = 'You joined from another tab or device'
 export const ROOM_GONE_NOTICE = 'That room is no longer available'
-export const INVALID_CODE = 'Enter a 4-character room code'
+export { INVALID_CODE }
 const CREATE_FAILED = 'Could not create a room, try again'
 export const ALREADY_IN_ROOM = 'Already in a room'
 

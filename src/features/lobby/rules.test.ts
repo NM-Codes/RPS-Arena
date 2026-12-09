@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOT_NAMES, MAX_PLAYERS } from '../../shared/constants'
-import { canAddBot, canStart, isHost } from './rules'
+import { addedPlayer, canAddBot, canStart, isHost, nextRemoveIndex } from './rules'
 
 const humans = (n: number) => Array.from({ length: n }, () => ({ isBot: false }))
 const bots = (n: number) => Array.from({ length: n }, () => ({ isBot: true }))
@@ -21,5 +21,16 @@ describe('lobby rules', () => {
     expect(isHost({ hostId: 'a', youId: 'a' })).toBe(true)
     expect(isHost({ hostId: 'a', youId: 'b' })).toBe(false)
     expect(isHost({ hostId: '', youId: '' })).toBe(false)
+  })
+  it('picks the next Remove button after removal, the last one if the last was removed', () => {
+    expect(nextRemoveIndex(2, 0)).toBe(0)
+    expect(nextRemoveIndex(2, 1)).toBe(1)
+    expect(nextRemoveIndex(2, 2)).toBe(1)
+    expect(nextRemoveIndex(0, 0)).toBeNull()
+  })
+  it('finds the added player', () => {
+    const players = [{ id: 'a' }, { id: 'b' }]
+    expect(addedPlayer(new Set(['a']), players)).toEqual({ id: 'b' })
+    expect(addedPlayer(new Set(['a', 'b']), players)).toBeUndefined()
   })
 })
