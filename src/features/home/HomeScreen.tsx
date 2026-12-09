@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
+import { CONNECTION_ERROR, settle } from '../../lib/gameClient'
 
 const inputClass =
   'min-h-11 w-full glass rounded-lg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon aria-[invalid=true]:border-danger'
@@ -34,7 +35,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     setNameError('')
     setCodeError('')
     setPending(true)
-    const result = await client.createRoom(name)
+    const result = await settle(() => client.createRoom(name))
     // A successful create navigates away and unmounts this screen.
     if (!mounted.current) return
     setPending(false)
@@ -47,7 +48,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     setNameError('')
     setCodeError('')
     setPending(true)
-    const result = await client.joinRoom(code, name)
+    const result = await settle(() => client.joinRoom(code, name))
     if (!mounted.current) return
     setPending(false)
     if (result.ok) return
@@ -55,7 +56,7 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     // name first, so a code problem only matters when the name is non-empty and
     // the code is malformed (mirrors the client's 4 letters/digits rule).
     const codeIsBad = !/^[A-Za-z0-9]{4}$/.test(code)
-    fail(name.trim() !== '' && codeIsBad ? 'code' : 'name', result.error)
+    fail(result.error !== CONNECTION_ERROR && name.trim() !== '' && codeIsBad ? 'code' : 'name', result.error)
   }
 
   return (

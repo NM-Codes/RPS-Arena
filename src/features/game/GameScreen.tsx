@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
+import { settle } from '../../lib/gameClient'
 import { useCountdown } from '../../hooks/useNow'
 import type { Move } from '../../types/game'
 import { ModifierBanner } from './ModifierBanner'
@@ -65,7 +66,7 @@ function RoundView() {
   async function lockIn() {
     if (draft === null || submitting) return
     setSubmitting(true)
-    const result = await client.submitMove(draft)
+    const result = await settle(() => client.submitMove(draft))
     if (!mounted.current) return
     setSubmitting(false)
     if (!result.ok) {

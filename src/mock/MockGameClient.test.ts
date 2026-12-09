@@ -177,18 +177,18 @@ describe('MockGameClient', () => {
     expect(client.getState().phase).toBe('lobby')
   })
 
-  it('getState keeps its reference until something changes and notifies subscribers', () => {
+  it('getState keeps its reference until something changes and notifies subscribers', async () => {
     const client = setup()
     const a = client.getState()
     expect(client.getState()).toBe(a)
     const listener = vi.fn()
     const unsubscribe = client.subscribe(listener)
-    client.startGame()
+    await client.startGame()
     expect(listener).toHaveBeenCalled()
     expect(client.getState()).not.toBe(a)
     unsubscribe()
     listener.mockClear()
-    client.submitMove('rock')
+    await client.submitMove('rock')
     expect(listener).not.toHaveBeenCalled()
   })
 

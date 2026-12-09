@@ -21,3 +21,17 @@ export interface GameClient {
   getState(): GameState
   subscribe(listener: () => void): () => void
 }
+
+export const CONNECTION_ERROR = 'Connection problem, try again'
+
+/**
+ * Awaits a client call and turns a rejection (e.g. a closed socket) into an
+ * error result, so screens never get stuck in a pending state.
+ */
+export async function settle(call: () => Promise<ClientResult>): Promise<ClientResult> {
+  try {
+    return await call()
+  } catch {
+    return { ok: false, error: CONNECTION_ERROR }
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { useGame } from "../../hooks/useGame";
+import { settle } from "../../lib/gameClient";
 
 const MIN_PLAYERS = 2;
 
@@ -35,7 +36,7 @@ export function LobbyScreen() {
   async function start() {
     if (starting) return;
     setStarting(true);
-    const result = await client.startGame();
+    const result = await settle(() => client.startGame());
     if (!mounted.current) return;
     setStarting(false);
     setStartError(result.ok ? "" : result.error);
