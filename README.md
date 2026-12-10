@@ -94,7 +94,7 @@ This was read from the docs and not run here.
 
 ## Known limitations
 
-- `POST /api/create` is rate limited per IP (Workers Rate Limiting binding `CREATE_LIMITER`, 30 per 60 s per Cloudflare location, answers 429 with `Retry-After`; it fails open if the limiter errors, and people sharing one IP share the budget). WebSocket messages are not rate limited (frames are limited to 1 KiB).
+- `POST /api/create` is rate limited per IP: 30 per 60 s in a sliding window, counted exactly in the `Directory` Durable Object (in memory, reset if the object is evicted; answers 429 with `Retry-After`; it fails open if the Directory errors, and people sharing one IP share the budget). Cloudflare's Rate Limiting binding was tried first and did not limit in production (it is eventually consistent and permissive), so it is not used. WebSocket messages are not rate limited (frames are limited to 1 KiB).
 - Reconnecting has no attempt cap: a client keeps retrying with backoff (0.5 s up to 8 s) until the player presses
   Leave room.
 - A room lives in one Durable Object, so all its players are served from a single location; players far from it
