@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { newRoom, nextDueAt, step } from '../src/shared/engine'
 import type { Room } from '../src/shared/engine'
 import {
-  acceptUpsert, DIRECTORY_MAX_ROWS, earliest, finalRoomName, ghostSeatIds, isRoomSummary, isSameOrigin, isWebSocketUpgrade, LEGACY_ROOM_NAME, MAX_CREATE_BODY_BYTES,
+  acceptUpsert, CREATE_RETRY_AFTER_SECONDS, createLimitKey, createRateLimitedBody, DIRECTORY_MAX_ROWS, earliest, finalRoomName, ghostSeatIds, isRoomSummary, isSameOrigin, isWebSocketUpgrade, LEGACY_ROOM_NAME, MAX_CREATE_BODY_BYTES,
   MAX_FRAME_BYTES, normalizeStoredRoom, parseCreateBody, parseRoute, randomToken, readFrame, safeEqual, summaryKey, toAction,
 } from './lib'
 
@@ -252,5 +252,19 @@ describe('directory helpers', () => {
     expect(isRoomSummary({ ...summary, name: '' })).toBe(false)
     expect(isRoomSummary({ ...summary, players: 1.5 })).toBe(false)
     expect(isRoomSummary({ ...summary, maxPlayers: '10' })).toBe(false)
+  })
+})
+
+describe('create rate limit helpers', () => {
+  it('uses the client IP as key and falls back to unknown', () => {
+    expect(createLimitKey('203.0.113.7')).toBe('203.0.113.7')
+    expect(createLimitKey(' 2001:db8::1 ')).toBe('2001:db8::1')
+    expect(createLimitKey(null)).toBe('unknown')
+    expect(createLimitKey('  ')).toBe('unknown')
+  })
+
+  it('builds the 429 body and retry delay', () => {
+    expect(createRateLimitedBody()).toEqual({ error: 'Too many rooms created, try again in a minute' })
+    expect(CREATE_RETRY_AFTER_SECONDS).toBe(60)
   })
 })

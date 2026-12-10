@@ -20,6 +20,20 @@ export const DIRECTORY_REFRESH_MS = 60_000
 /** Hard cap on Directory rows: a flood of creates cannot grow the list, a broadcast or a read without bound. */
 export const DIRECTORY_MAX_ROWS = 100
 
+/** Rate-limit key for POST /api/create: the client IP, or 'unknown' when the header is absent (local dev). */
+export function createLimitKey(connectingIp: string | null): string {
+  const ip = connectingIp?.trim()
+  return ip ? ip : 'unknown'
+}
+
+/** Seconds a client should wait before retrying a rate-limited create (the limiter period). */
+export const CREATE_RETRY_AFTER_SECONDS = 60
+
+/** JSON body of the 429 answer for a rate-limited create. */
+export function createRateLimitedBody(): { error: string } {
+  return { error: 'Too many rooms created, try again in a minute' }
+}
+
 /** Room name given to rooms stored before room names existed. */
 export const LEGACY_ROOM_NAME = 'Room'
 
