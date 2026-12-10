@@ -4,6 +4,7 @@ import { CONNECTION_ERROR } from './gameClient'
 import {
   ALREADY_IN_ROOM,
   CONNECTION_LOST,
+  JOIN_UNREACHABLE,
   PING_INTERVAL_MS,
   SYNC_INTERVAL_MS,
   REPLACED_NOTICE,
@@ -226,11 +227,14 @@ describe('WebSocketGameClient: create and join', () => {
     expect(storage.getItem(SESSION_KEY)).toBeNull()
   })
 
-  it('resolves "Connection lost" if the socket closes before the ack', async () => {
+  it('says the room could not be reached if the socket closes before the join ack, and logs the close code', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { client, latest } = setup()
     const result = client.joinRoom('ABCD', 'Ann')
     latest().serverClose(1006)
-    expect(await result).toEqual({ ok: false, error: CONNECTION_LOST })
+    expect(await result).toEqual({ ok: false, error: JOIN_UNREACHABLE })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('close code 1006'))
+    warn.mockRestore()
   })
 
   it('createRoom returns an error when /api/create fails, is not ok, or is malformed', async () => {
