@@ -35,8 +35,8 @@ class FakeSocket implements SocketLike {
   }
 }
 
-const ROOM_A: RoomSummary = { code: 'ABCD', name: "Ann's room", players: 3, maxPlayers: 10 }
-const ROOM_B: RoomSummary = { code: 'WXYZ', name: 'Late night', players: 9, maxPlayers: 10 }
+const ROOM_A: RoomSummary = { code: 'ABCD', name: "Ann's room", players: 3, maxPlayers: 10, hostName: 'Ann', startsAt: null }
+const ROOM_B: RoomSummary = { code: 'WXYZ', name: 'Late night', players: 9, maxPlayers: 10, hostName: 'Bo', startsAt: 1_700_000_000_000 }
 
 function setup(httpRooms: RoomSummary[] = []) {
   const sockets: FakeSocket[] = []
@@ -60,6 +60,14 @@ afterEach(() => vi.useRealTimers())
 describe('parseRooms', () => {
   it('accepts a rooms frame and drops unknown fields', () => {
     expect(parseRooms(JSON.stringify({ type: 'rooms', rooms: [{ ...ROOM_A, extra: 1 }] }))).toEqual([ROOM_A])
+  })
+  it('defaults hostName and startsAt for summaries from an older server', () => {
+    const old = { code: 'ABCD', name: 'Old', players: 2, maxPlayers: 10 }
+    expect(parseRooms({ rooms: [old] })).toEqual([{ ...old, hostName: '', startsAt: null }])
+  })
+  it('rejects wrongly typed new fields', () => {
+    expect(parseRooms({ rooms: [{ ...ROOM_A, hostName: 4 }] })).toBeNull()
+    expect(parseRooms({ rooms: [{ ...ROOM_A, startsAt: 'x' }] })).toBeNull()
   })
   it.each([['pong'], ['{'], ['null'], ['{"rooms":3}'], ['{"rooms":[{"code":"AB"}]}']])('rejects %s', (raw) => {
     expect(parseRooms(raw)).toBeNull()

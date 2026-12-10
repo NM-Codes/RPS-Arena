@@ -27,7 +27,10 @@ function isRoomSummary(value: unknown): value is RoomSummary {
     typeof v.code === 'string' &&
     typeof v.name === 'string' &&
     typeof v.players === 'number' &&
-    typeof v.maxPlayers === 'number'
+    typeof v.maxPlayers === 'number' &&
+    // New fields are optional: an older server does not send them.
+    (v.hostName === undefined || typeof v.hostName === 'string') &&
+    (v.startsAt === undefined || v.startsAt === null || typeof v.startsAt === 'number')
   )
 }
 
@@ -44,7 +47,9 @@ export function parseRooms(data: unknown): RoomSummary[] | null {
   if (typeof value !== 'object' || value === null) return null
   const rooms = (value as Record<string, unknown>).rooms
   if (!Array.isArray(rooms) || !rooms.every(isRoomSummary)) return null
-  return rooms.map(({ code, name, players, maxPlayers }) => ({ code, name, players, maxPlayers }))
+  return (rooms as RoomSummary[]).map(({ code, name, players, maxPlayers, hostName, startsAt }) => ({
+    code, name, players, maxPlayers, hostName: hostName ?? '', startsAt: startsAt ?? null,
+  }))
 }
 
 /**

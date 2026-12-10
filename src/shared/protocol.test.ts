@@ -62,7 +62,7 @@ describe('parseClientMessage', () => {
 
 describe('DirectoryMessage', () => {
   it('is the rooms frame of /ws/rooms', () => {
-    const msg: DirectoryMessage = { type: 'rooms', rooms: [{ code: 'ABCD', name: 'Fun', players: 2, maxPlayers: 10 }] }
+    const msg: DirectoryMessage = { type: 'rooms', rooms: [{ code: 'ABCD', name: 'Fun', players: 2, maxPlayers: 10, hostName: 'Ann', startsAt: null }] }
     expectTypeOf(msg.rooms).toEqualTypeOf<RoomSummary[]>()
     expect(JSON.parse(JSON.stringify(msg))).toEqual(msg)
   })

@@ -3,7 +3,7 @@ import { newRoom, nextDueAt, step } from '../src/shared/engine'
 import type { Room } from '../src/shared/engine'
 import {
   acceptUpsert, checkCreateRate, CREATE_LIMIT, CREATE_MAX_KEYS, CREATE_WINDOW_MS, createLimitKey, createRateLimitedBody, DIRECTORY_MAX_ROWS, earliest, finalRoomName, ghostSeatIds, isRoomSummary, isSameOrigin, isWebSocketUpgrade, LEGACY_ROOM_NAME, MAX_CREATE_BODY_BYTES,
-  MAX_FRAME_BYTES, normalizeStoredRoom, parseCreateBody, parseRoute, randomToken, readFrame, safeEqual, summaryKey, toAction,
+  MAX_FRAME_BYTES, missingRoomColumnStatements, normalizeStoredRoom, parseCreateBody, parseRoute, randomToken, readFrame, safeEqual, summaryKey, toAction,
 } from './lib'
 
 describe('parseRoute', () => {
@@ -232,12 +232,37 @@ describe('normalizeStoredRoom', () => {
 })
 
 describe('directory helpers', () => {
-  const summary = { code: 'ABCD', name: 'Fun', players: 2, maxPlayers: 10 }
+  const summary = { code: 'ABCD', name: 'Fun', players: 2, maxPlayers: 10, hostName: 'Ann', startsAt: null as number | null }
   it('summaryKey changes with every visible field and is stable otherwise', () => {
     expect(summaryKey(summary)).toBe(summaryKey({ ...summary }))
     expect(summaryKey(summary)).not.toBe(summaryKey({ ...summary, players: 3 }))
     expect(summaryKey(summary)).not.toBe(summaryKey({ ...summary, name: 'Other' }))
     expect(summaryKey(null)).not.toBe(summaryKey(summary))
+    expect(summaryKey(summary)).not.toBe(summaryKey({ ...summary, hostName: 'Bo' }))
+  })
+  it('summaryKey changes when a countdown starts or is cancelled, but not while it runs', () => {
+    const counting = { ...summary, startsAt: 20_000 }
+    expect(summaryKey(counting)).not.toBe(summaryKey(summary))
+    expect(summaryKey(counting)).toBe(summaryKey({ ...counting }))
+  })
+  it('isRoomSummary accepts the new fields and summaries without them', () => {
+    expect(isRoomSummary(summary)).toBe(true)
+    expect(isRoomSummary({ ...summary, startsAt: 123 })).toBe(true)
+    const { hostName: _h, startsAt: _s, ...old } = summary
+    expect(isRoomSummary(old)).toBe(true)
+    expect(isRoomSummary({ ...summary, hostName: 5 })).toBe(false)
+    expect(isRoomSummary({ ...summary, hostName: 'x'.repeat(101) })).toBe(false)
+    expect(isRoomSummary({ ...summary, startsAt: 'soon' })).toBe(false)
+    expect(isRoomSummary({ ...summary, startsAt: Number.NaN })).toBe(false)
+  })
+  it('missingRoomColumnStatements adds only the columns an old table lacks', () => {
+    const old = ['code', 'name', 'players', 'max_players', 'created_at', 'updated_at']
+    expect(missingRoomColumnStatements(old)).toEqual([
+      "ALTER TABLE rooms ADD COLUMN host_name TEXT NOT NULL DEFAULT ''",
+      'ALTER TABLE rooms ADD COLUMN starts_at INTEGER',
+    ])
+    expect(missingRoomColumnStatements([...old, 'host_name'])).toEqual(['ALTER TABLE rooms ADD COLUMN starts_at INTEGER'])
+    expect(missingRoomColumnStatements([...old, 'host_name', 'starts_at'])).toEqual([])
   })
   it('earliest picks the smaller time and ignores null', () => {
     expect(earliest(null, null)).toBeNull()
