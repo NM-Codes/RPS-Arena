@@ -26,8 +26,39 @@ export function createLimitKey(connectingIp: string | null): string {
   return ip ? ip : 'unknown'
 }
 
-/** Seconds a client should wait before retrying a rate-limited create (the limiter period). */
-export const CREATE_RETRY_AFTER_SECONDS = 60
+/** Room creations allowed per IP in a sliding window (a normal visitor creates about one). */
+export const CREATE_LIMIT = 30
+export const CREATE_WINDOW_MS = 60_000
+/** Upper bound on tracked IPs, so the in-memory map of the Directory cannot grow without limit. */
+export const CREATE_MAX_KEYS = 5000
+
+export type CreateCheck = { allowed: boolean; retryAfterSeconds: number }
+
+/**
+ * Sliding-window counter for POST /api/create. `hits` maps a key (the client IP) to the times of its
+ * accepted creations in the last CREATE_WINDOW_MS. A refused attempt is not recorded, so waiting
+ * always works. Mutates `hits`.
+ */
+export function checkCreateRate(hits: Map<string, number[]>, key: string, now: number): CreateCheck {
+  const recent = (hits.get(key) ?? []).filter((t) => t > now - CREATE_WINDOW_MS)
+  if (recent.length >= CREATE_LIMIT) {
+    hits.set(key, recent)
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((recent[0] + CREATE_WINDOW_MS - now) / 1000)) }
+  }
+  recent.push(now)
+  hits.delete(key) // re-insert so the Map keeps the most recently used keys last
+  hits.set(key, recent)
+  if (hits.size > CREATE_MAX_KEYS) {
+    for (const [k, times] of hits) {
+      if (times.every((t) => t <= now - CREATE_WINDOW_MS)) hits.delete(k)
+    }
+    for (const k of hits.keys()) {
+      if (hits.size <= CREATE_MAX_KEYS) break
+      hits.delete(k)
+    }
+  }
+  return { allowed: true, retryAfterSeconds: 0 }
+}
 
 /** JSON body of the 429 answer for a rate-limited create. */
 export function createRateLimitedBody(): { error: string } {

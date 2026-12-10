@@ -2,7 +2,6 @@
 // everything else is served from dist/ with the SPA fallback.
 import { generateCode } from '../src/shared/roomCode'
 import {
-  CREATE_RETRY_AFTER_SECONDS,
   createLimitKey,
   createRateLimitedBody,
   isSameOrigin, isWebSocketUpgrade,   MAX_CREATE_BODY_BYTES,
@@ -70,14 +69,15 @@ export default {
         // A browser always sends Origin on POST; refuse cross-site pages. Non-browser callers send none.
         const origin = request.headers.get('Origin')
         if (origin !== null && !isSameOrigin(origin, request.url)) return json({ error: 'Forbidden' }, 403)
-        // Per-IP limit before the body is read. Fail open: a limiter outage must not block creating rooms.
+        // Per-IP limit before the body is read, counted exactly in the Directory object (one shared counter).
+        // Fail open: a Directory outage must not block creating rooms.
         try {
-          const { success } = await env.CREATE_LIMITER.limit({
-            key: createLimitKey(request.headers.get('CF-Connecting-IP')),
-          })
-          if (!success) {
+          const check = await env.DIRECTORY.getByName('main').checkCreate(
+            createLimitKey(request.headers.get('CF-Connecting-IP')),
+          )
+          if (!check.allowed) {
             const limited = json(createRateLimitedBody(), 429)
-            limited.headers.set('Retry-After', String(CREATE_RETRY_AFTER_SECONDS))
+            limited.headers.set('Retry-After', String(check.retryAfterSeconds))
             return limited
           }
         } catch (error) {
