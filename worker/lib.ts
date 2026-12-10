@@ -3,12 +3,30 @@
 import type { Action, Room } from '../src/shared/engine'
 import type { ClientMessage } from '../src/shared/protocol'
 import { normalizeCode } from '../src/shared/roomCode'
+import { defaultRoomName, validateName, validateRoomName } from '../src/shared/validation'
+import type { RoomSummary } from '../src/types/game'
 
 /** Largest accepted WebSocket frame, in UTF-8 bytes. */
 export const MAX_FRAME_BYTES = 1024
 
+/** Largest accepted POST /api/create body, in bytes. */
+export const MAX_CREATE_BODY_BYTES = 1024
+
+/** The Directory drops an entry that has not been updated for this long (a Room that never said remove). */
+export const DIRECTORY_TTL_MS = 120_000
+/** A listed Room re-reports itself this often, well inside DIRECTORY_TTL_MS. */
+export const DIRECTORY_REFRESH_MS = 60_000
+
+/** Hard cap on Directory rows: a flood of creates cannot grow the list, a broadcast or a read without bound. */
+export const DIRECTORY_MAX_ROWS = 100
+
+/** Room name given to rooms stored before room names existed. */
+export const LEGACY_ROOM_NAME = 'Room'
+
 export type Route =
   | { kind: 'create' }
+  | { kind: 'listRooms' }
+  | { kind: 'roomsWs' }
   | { kind: 'ws'; code: string }
   | { kind: 'methodNotAllowed' }
   | { kind: 'notFound' }
@@ -17,6 +35,12 @@ export type Route =
 export function parseRoute(method: string, pathname: string): Route {
   if (pathname === '/api/create') {
     return method === 'POST' ? { kind: 'create' } : { kind: 'methodNotAllowed' }
+  }
+  if (pathname === '/api/rooms') {
+    return method === 'GET' ? { kind: 'listRooms' } : { kind: 'methodNotAllowed' }
+  }
+  if (pathname === '/ws/rooms') {
+    return method === 'GET' ? { kind: 'roomsWs' } : { kind: 'methodNotAllowed' }
   }
   const match = /^\/ws\/([^/]+)$/.exec(pathname)
   if (match) {
@@ -99,4 +123,81 @@ export function ghostSeatIds(room: Room, attachedIds: ReadonlySet<string>): stri
   return room.seats
     .filter((s) => !s.isBot && !s.left && s.connected && !attachedIds.has(s.id))
     .map((s) => s.id)
+}
+
+/**
+ * Validates the POST /api/create body `{ roomName?, hostName }` (raw text, at most
+ * MAX_CREATE_BODY_BYTES). An empty or missing roomName becomes the host's default room name.
+ */
+export function parseCreateBody(text: string): { ok: true; roomName: string } | { ok: false; error: string } {
+  if (encoder.encode(text).byteLength > MAX_CREATE_BODY_BYTES) return { ok: false, error: 'Request body too large' }
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return { ok: false, error: 'Invalid JSON body' }
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return { ok: false, error: 'Invalid body' }
+  const body = value as Record<string, unknown>
+  if (typeof body.hostName !== 'string') return { ok: false, error: 'hostName is required' }
+  const host = validateName(body.hostName)
+  if ('error' in host) return { ok: false, error: host.error }
+  const rawRoomName = body.roomName ?? ''
+  if (typeof rawRoomName !== 'string') return { ok: false, error: 'roomName must be a string' }
+  return finalRoomName(rawRoomName, host.name)
+}
+
+/**
+ * The room name a create request ends up with. A typed name must pass validateRoomName (else an
+ * error); a blank one becomes the generated default, which passes the same rule, falling back to
+ * LEGACY_ROOM_NAME ('Room') if the generated text itself is not acceptable.
+ */
+export function finalRoomName(rawRoomName: string, hostName: string): { ok: true; roomName: string } | { ok: false; error: string } {
+  const typed = rawRoomName.trim() !== ''
+  const checked = validateRoomName(typed ? rawRoomName : defaultRoomName(hostName))
+  if (checked.ok) return { ok: true, roomName: checked.name }
+  return typed ? { ok: false, error: checked.error } : { ok: true, roomName: LEGACY_ROOM_NAME }
+}
+
+/** Whether the Directory stores a report: known rows always update, a new code only while below the cap. */
+export function acceptUpsert(exists: boolean, rowCount: number): boolean {
+  return exists || rowCount < DIRECTORY_MAX_ROWS
+}
+
+/**
+ * Fills fields added after a room was stored, so rooms saved by an older deploy keep loading:
+ * a missing name becomes LEGACY_ROOM_NAME, a missing lobbyStartsAt becomes null.
+ */
+export function normalizeStoredRoom(stored: Room | null | undefined): Room | null {
+  if (stored === null || stored === undefined) return null
+  const raw = stored as Partial<Room>
+  return {
+    ...stored,
+    name: typeof raw.name === 'string' && raw.name !== '' ? raw.name : LEGACY_ROOM_NAME,
+    lobbyStartsAt: typeof raw.lobbyStartsAt === 'number' ? raw.lobbyStartsAt : null,
+  }
+}
+
+/** Stable key of a summary, to tell whether the Directory needs a new report. */
+export function summaryKey(summary: RoomSummary | null): string {
+  return summary === null ? 'null' : JSON.stringify([summary.code, summary.name, summary.players, summary.maxPlayers])
+}
+
+/** The earlier of two optional epoch-ms times. */
+export function earliest(a: number | null, b: number | null): number | null {
+  if (a === null) return b
+  if (b === null) return a
+  return Math.min(a, b)
+}
+
+/** Checks a summary received over RPC before it is stored (defence in depth; callers are our Rooms). */
+export function isRoomSummary(value: unknown): value is RoomSummary {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return (
+    typeof v.code === 'string' && normalizeCode(v.code) === v.code &&
+    typeof v.name === 'string' && v.name.length > 0 && v.name.length <= 100 &&
+    Number.isInteger(v.players) && Number.isInteger(v.maxPlayers) &&
+    (v.players as number) >= 0 && (v.maxPlayers as number) > 0
+  )
 }

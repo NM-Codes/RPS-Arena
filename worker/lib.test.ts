@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { newRoom, nextDueAt, step } from '../src/shared/engine'
+import type { Room } from '../src/shared/engine'
 import {
-  ghostSeatIds, isSameOrigin, isWebSocketUpgrade, MAX_FRAME_BYTES, parseRoute, randomToken, readFrame, safeEqual, toAction,
+  acceptUpsert, DIRECTORY_MAX_ROWS, earliest, finalRoomName, ghostSeatIds, isRoomSummary, isSameOrigin, isWebSocketUpgrade, LEGACY_ROOM_NAME, MAX_CREATE_BODY_BYTES,
+  MAX_FRAME_BYTES, normalizeStoredRoom, parseCreateBody, parseRoute, randomToken, readFrame, safeEqual, summaryKey, toAction,
 } from './lib'
 
 describe('parseRoute', () => {
@@ -22,6 +24,14 @@ describe('parseRoute', () => {
   })
   it('rejects non-GET on /ws', () => {
     expect(parseRoute('POST', '/ws/ABCD')).toEqual({ kind: 'methodNotAllowed' })
+  })
+  it('routes GET /api/rooms and GET /ws/rooms', () => {
+    expect(parseRoute('GET', '/api/rooms')).toEqual({ kind: 'listRooms' })
+    expect(parseRoute('GET', '/ws/rooms')).toEqual({ kind: 'roomsWs' })
+  })
+  it('rejects other methods on the room list routes', () => {
+    expect(parseRoute('POST', '/api/rooms')).toEqual({ kind: 'methodNotAllowed' })
+    expect(parseRoute('POST', '/ws/rooms')).toEqual({ kind: 'methodNotAllowed' })
   })
   it('does not handle other paths', () => {
     expect(parseRoute('GET', '/')).toEqual({ kind: 'notFound' })
@@ -115,7 +125,7 @@ describe('randomToken and safeEqual', () => {
 describe('ghostSeatIds', () => {
   const ctx = { now: 1000, rng: () => 0.5 }
   function lobbyWith(...names: string[]) {
-    let room = newRoom('ABCD', ctx)
+    let room = newRoom('ABCD', ctx, 'Test room')
     names.forEach((name, i) => {
       room = step(room, { type: 'join', playerId: `p${i + 1}`, name }, ctx).room
     })
@@ -140,5 +150,107 @@ describe('ghostSeatIds', () => {
     expect(room.hostId).toBe('p1') // a lobby disconnect keeps the host role; the grace decides
     expect(room.cleanupAt).not.toBeNull()
     expect(nextDueAt(room)).not.toBeNull()
+  })
+})
+
+describe('parseCreateBody', () => {
+  const body = (value: unknown) => JSON.stringify(value)
+  it('accepts a host and a room name, normalising the room name', () => {
+    expect(parseCreateBody(body({ hostName: 'Ann', roomName: '  Friday   fun ' }))).toEqual({ ok: true, roomName: 'Friday fun' })
+  })
+  it('uses the default room name when roomName is missing, empty or blank', () => {
+    expect(parseCreateBody(body({ hostName: ' Ann ' }))).toEqual({ ok: true, roomName: "Ann's room" })
+    expect(parseCreateBody(body({ hostName: 'Ann', roomName: '' }))).toEqual({ ok: true, roomName: "Ann's room" })
+    expect(parseCreateBody(body({ hostName: 'Ann', roomName: '   ' }))).toEqual({ ok: true, roomName: "Ann's room" })
+  })
+  it('rejects a missing or invalid host name', () => {
+    expect(parseCreateBody(body({ roomName: 'X' })).ok).toBe(false)
+    expect(parseCreateBody(body({ hostName: '' })).ok).toBe(false)
+    expect(parseCreateBody(body({ hostName: 'x'.repeat(21) })).ok).toBe(false)
+    expect(parseCreateBody(body({ hostName: 42 })).ok).toBe(false)
+  })
+  it('rejects an invalid room name', () => {
+    expect(parseCreateBody(body({ hostName: 'Ann', roomName: 'x'.repeat(31) })).ok).toBe(false)
+    expect(parseCreateBody(body({ hostName: 'Ann', roomName: 'a\u0007b' })).ok).toBe(false)
+    expect(parseCreateBody(body({ hostName: 'Ann', roomName: 5 })).ok).toBe(false)
+  })
+  it('falls back to "Room" when the host name would make an invalid default room name', () => {
+    expect(parseCreateBody('{"hostName":"A\\u0007\u202eb"}')).toEqual({ ok: true, roomName: 'Room' })
+  })
+  it('still validates a typed room name when the host name is odd', () => {
+    expect(parseCreateBody('{"hostName":"A\\u0007\u202eb","roomName":"Fine"}')).toEqual({ ok: true, roomName: 'Fine' })
+    expect(parseCreateBody('{"hostName":"Ann","roomName":"a\\u0007b"}').ok).toBe(false)
+  })
+  it('rejects non-object JSON, bad JSON and oversized bodies', () => {
+    expect(parseCreateBody('').ok).toBe(false)
+    expect(parseCreateBody('{').ok).toBe(false)
+    expect(parseCreateBody('[]').ok).toBe(false)
+    expect(parseCreateBody('null').ok).toBe(false)
+    expect(parseCreateBody(body({ hostName: 'Ann', pad: 'x'.repeat(MAX_CREATE_BODY_BYTES) })).ok).toBe(false)
+  })
+})
+
+describe('finalRoomName', () => {
+  it('validates a typed name and normalises it', () => {
+    expect(finalRoomName(' A  b ', 'Ann')).toEqual({ ok: true, roomName: 'A b' })
+    expect(finalRoomName('a\u0007b', 'Ann').ok).toBe(false)
+  })
+  it('uses the default for a blank name', () => {
+    expect(finalRoomName('  ', 'Ann')).toEqual({ ok: true, roomName: "Ann's room" })
+  })
+  it("falls back to 'Room' when only the generated default is invalid", () => {
+    expect(finalRoomName('', 'A\u0007b')).toEqual({ ok: true, roomName: LEGACY_ROOM_NAME })
+  })
+})
+
+describe('acceptUpsert', () => {
+  it('accepts a new code only below the cap, and known codes always', () => {
+    expect(acceptUpsert(false, 0)).toBe(true)
+    expect(acceptUpsert(false, DIRECTORY_MAX_ROWS - 1)).toBe(true)
+    expect(acceptUpsert(false, DIRECTORY_MAX_ROWS)).toBe(false)
+    expect(acceptUpsert(true, DIRECTORY_MAX_ROWS)).toBe(true)
+  })
+})
+
+describe('normalizeStoredRoom', () => {
+  const ctx = { now: 1000, rng: () => 0.5 }
+  it('passes null/undefined through as null', () => {
+    expect(normalizeStoredRoom(undefined)).toBeNull()
+    expect(normalizeStoredRoom(null)).toBeNull()
+  })
+  it('fills name and lobbyStartsAt for a room stored before they existed', () => {
+    const { name: _name, lobbyStartsAt: _at, ...legacy } = newRoom('ABCD', ctx, 'Ignored')
+    const room = normalizeStoredRoom(legacy as Room)
+    expect(room?.name).toBe(LEGACY_ROOM_NAME)
+    expect(room?.lobbyStartsAt).toBeNull()
+    expect(room?.code).toBe('ABCD')
+  })
+  it('keeps the stored values of a current room', () => {
+    const room = { ...newRoom('ABCD', ctx, 'Fun'), lobbyStartsAt: 5000 }
+    expect(normalizeStoredRoom(room)).toEqual(room)
+  })
+})
+
+describe('directory helpers', () => {
+  const summary = { code: 'ABCD', name: 'Fun', players: 2, maxPlayers: 10 }
+  it('summaryKey changes with every visible field and is stable otherwise', () => {
+    expect(summaryKey(summary)).toBe(summaryKey({ ...summary }))
+    expect(summaryKey(summary)).not.toBe(summaryKey({ ...summary, players: 3 }))
+    expect(summaryKey(summary)).not.toBe(summaryKey({ ...summary, name: 'Other' }))
+    expect(summaryKey(null)).not.toBe(summaryKey(summary))
+  })
+  it('earliest picks the smaller time and ignores null', () => {
+    expect(earliest(null, null)).toBeNull()
+    expect(earliest(5, null)).toBe(5)
+    expect(earliest(null, 7)).toBe(7)
+    expect(earliest(9, 7)).toBe(7)
+  })
+  it('isRoomSummary accepts a well-formed summary only', () => {
+    expect(isRoomSummary(summary)).toBe(true)
+    expect(isRoomSummary(null)).toBe(false)
+    expect(isRoomSummary({ ...summary, code: 'abcd' })).toBe(false)
+    expect(isRoomSummary({ ...summary, name: '' })).toBe(false)
+    expect(isRoomSummary({ ...summary, players: 1.5 })).toBe(false)
+    expect(isRoomSummary({ ...summary, maxPlayers: '10' })).toBe(false)
   })
 })

@@ -1,8 +1,9 @@
 // Worker entry. Only /api/* and /ws/* reach this code (assets.run_worker_first in wrangler.jsonc);
 // everything else is served from dist/ with the SPA fallback.
 import { generateCode } from '../src/shared/roomCode'
-import { isSameOrigin, isWebSocketUpgrade, parseRoute } from './lib'
+import { isSameOrigin, isWebSocketUpgrade, MAX_CREATE_BODY_BYTES, parseCreateBody, parseRoute } from './lib'
 
+export { Directory } from './directory'
 export { Room } from './room'
 
 const CREATE_ATTEMPTS = 5
@@ -14,10 +15,41 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-async function createRoom(env: Env): Promise<Response> {
+/** Reads the body as UTF-8 text, or null as soon as it exceeds maxBytes (never buffers more). */
+async function readBodyText(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('Content-Length'))
+  if (Number.isFinite(declared) && declared > maxBytes) return null
+  if (request.body === null) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(bytes)
+}
+
+async function createRoom(request: Request, env: Env): Promise<Response> {
+  const text = await readBodyText(request, MAX_CREATE_BODY_BYTES)
+  if (text === null) return json({ error: 'Request body too large' }, 413)
+  const body = parseCreateBody(text)
+  if (!body.ok) return json({ error: body.error }, 400)
   for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
     const code = generateCode(Math.random)
-    if (await env.ROOM.getByName(code).init(code)) return json({ code })
+    if (await env.ROOM.getByName(code).init(code, body.roomName)) return json({ code })
   }
   return json({ error: 'No free room code, try again' }, 503)
 }
@@ -31,7 +63,24 @@ export default {
         // A browser always sends Origin on POST; refuse cross-site pages. Non-browser callers send none.
         const origin = request.headers.get('Origin')
         if (origin !== null && !isSameOrigin(origin, request.url)) return json({ error: 'Forbidden' }, 403)
-        return createRoom(env)
+        return createRoom(request, env)
+      }
+      case 'listRooms': {
+        // Read-only and public: the same list every visitor sees on the home screen.
+        try {
+          return json({ rooms: await env.DIRECTORY.getByName('main').list() })
+        } catch {
+          return json({ error: 'Room list unavailable' }, 503)
+        }
+      }
+      case 'roomsWs': {
+        if (!isWebSocketUpgrade(request.headers.get('Upgrade'))) {
+          return new Response('Expected WebSocket', { status: 426 })
+        }
+        if (!isSameOrigin(request.headers.get('Origin'), request.url)) {
+          return new Response('Forbidden', { status: 403 })
+        }
+        return env.DIRECTORY.getByName('main').fetch(request)
       }
       case 'ws': {
         if (!isWebSocketUpgrade(request.headers.get('Upgrade'))) {

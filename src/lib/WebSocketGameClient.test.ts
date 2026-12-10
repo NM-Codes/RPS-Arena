@@ -86,6 +86,8 @@ function view(overrides: Partial<GameView> = {}): GameView {
     totalRounds: 5,
     modifier: null,
     endsAt: null,
+    roomName: 'Ann\'s room',
+    lobbyStartsAt: null,
     players: [{ id: 'p1', name: 'Ann', isBot: false, hasLocked: false, total: 0, connected: true, left: false }],
     youId: 'p1',
     hostId: 'p1',
@@ -151,9 +153,13 @@ afterEach(() => {
 describe('WebSocketGameClient: create and join', () => {
   it('createRoom posts to /api/create, connects to the room and sends join', async () => {
     const { client, fetchFn, latest, storage } = setup()
-    const result = client.createRoom('  Ann ')
+    const result = client.createRoom('  Ann ', '')
     await vi.advanceTimersByTimeAsync(0)
-    expect(fetchFn).toHaveBeenCalledWith('https://rps.example/api/create', { method: 'POST' })
+    expect(fetchFn).toHaveBeenCalledWith('https://rps.example/api/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomName: '', hostName: 'Ann' }),
+    })
     const socket = latest()
     expect(socket.url).toBe('wss://rps.example/ws/ABCD')
     expect(socket.sent).toEqual([])
@@ -186,7 +192,7 @@ describe('WebSocketGameClient: create and join', () => {
     const { client, sockets } = setup()
     expect(await client.joinRoom('ABCD', '   ')).toEqual({ ok: false, error: 'Name is required' })
     expect(await client.joinRoom('AB', 'Ann')).toEqual({ ok: false, error: expect.any(String) })
-    expect(await client.createRoom('')).toEqual({ ok: false, error: 'Name is required' })
+    expect(await client.createRoom('', '')).toEqual({ ok: false, error: 'Name is required' })
     expect(sockets).toHaveLength(0)
   })
 
@@ -231,23 +237,23 @@ describe('WebSocketGameClient: create and join', () => {
     const rejecting = vi.fn(async () => {
       throw new TypeError('network')
     }) as unknown as typeof fetch
-    expect(await setup({ fetchFn: rejecting }).client.createRoom('Ann')).toEqual({ ok: false, error: CONNECTION_ERROR })
+    expect(await setup({ fetchFn: rejecting }).client.createRoom('Ann', '')).toEqual({ ok: false, error: CONNECTION_ERROR })
 
     const busy = vi.fn(
       async () => new Response(JSON.stringify({ error: 'No free room code, try again' }), { status: 503 }),
     ) as unknown as typeof fetch
-    expect(await setup({ fetchFn: busy }).client.createRoom('Ann')).toEqual({
+    expect(await setup({ fetchFn: busy }).client.createRoom('Ann', '')).toEqual({
       ok: false,
       error: 'No free room code, try again',
     })
 
     const html = vi.fn(async () => new Response('<html>', { status: 500 })) as unknown as typeof fetch
-    const r1 = await setup({ fetchFn: html }).client.createRoom('Ann')
+    const r1 = await setup({ fetchFn: html }).client.createRoom('Ann', '')
     expect(r1.ok).toBe(false)
 
     const bad = vi.fn(async () => new Response(JSON.stringify({ code: 42 }), { status: 200 })) as unknown as typeof fetch
     const ctx = setup({ fetchFn: bad })
-    expect((await ctx.client.createRoom('Ann')).ok).toBe(false)
+    expect((await ctx.client.createRoom('Ann', '')).ok).toBe(false)
     expect(ctx.sockets).toHaveLength(0)
   })
 })
@@ -334,6 +340,21 @@ describe('WebSocketGameClient: requests and acks', () => {
     expect(syncs()).toHaveLength(4)
   })
 
+  it('syncs while the lobby countdown runs (also once it reached 0) and stops when it is cleared', async () => {
+    const { socket } = await joined()
+    const syncs = () => socket.messages().filter((m) => m.type === 'sync')
+    socket.receive({ type: 'state', state: view({ lobbyStartsAt: 1_030_000 }), serverNow: 1_000_000 })
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS)
+    expect(syncs()).toHaveLength(1)
+    // Past the start time but the phase has not changed yet: keep nudging.
+    socket.receive({ type: 'state', state: view({ lobbyStartsAt: 990_000 }), serverNow: 1_000_000 })
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS * 2)
+    expect(syncs()).toHaveLength(3)
+    socket.receive({ type: 'state', state: view({ lobbyStartsAt: null }), serverNow: 1_000_000 })
+    vi.advanceTimersByTime(SYNC_INTERVAL_MS * 3)
+    expect(syncs()).toHaveLength(3)
+  })
+
   it('stops syncing once the socket is gone', async () => {
     const { socket, client } = await joined()
     socket.receive({ type: 'state', state: view({ round: 1, phase: 'choosing', endsAt: 1_015_000 }), serverNow: 1_000_000 })
@@ -345,6 +366,34 @@ describe('WebSocketGameClient: requests and acks', () => {
 })
 
 describe('WebSocketGameClient: state', () => {
+  it('shifts lobbyStartsAt by the server clock offset too', async () => {
+    const { client, sockets } = setup()
+    const created = client.createRoom('Ann', '')
+    await vi.advanceTimersByTimeAsync(0)
+    const socket = sockets[0]
+    socket.open()
+    socket.receive({ type: 'joined', playerId: 'p1', token: 't1' })
+    socket.receive({ type: 'ack', reqId: socket.last().reqId })
+    await created
+    socket.receive({ type: 'state', state: view({ lobbyStartsAt: 1_030_000 }), serverNow: 1_005_000 })
+    expect(client.getState().lobbyStartsAt).toBe(1_025_000)
+    socket.receive({ type: 'state', state: view({ lobbyStartsAt: null }), serverNow: 1_006_000 })
+    expect(client.getState().lobbyStartsAt).toBeNull()
+  })
+
+  it('createRoom sends the trimmed room name and rejects an invalid one before any request', async () => {
+    const { client, fetchFn } = setup()
+    void client.createRoom(' Ann ', '  Fun   room ')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(JSON.parse((vi.mocked(fetchFn).mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      roomName: 'Fun   room',
+      hostName: 'Ann',
+    })
+    const bad = setup()
+    expect((await bad.client.createRoom('Ann', 'x'.repeat(31))).ok).toBe(false)
+    expect(bad.fetchFn).not.toHaveBeenCalled()
+  })
+
   it('shifts endsAt by the server clock offset and marks connected', async () => {
     const { client, socket } = await joined()
     // Server clock is 5 s ahead of ours (local now = 1_000_000).
@@ -516,7 +565,7 @@ describe('WebSocketGameClient: switching rooms and teardown', () => {
     const { client, sockets } = setup()
     void client.joinRoom('ZZZZ', 'Ann')
     const old = sockets[0]
-    const created = client.createRoom('Ann')
+    const created = client.createRoom('Ann', '')
     await vi.advanceTimersByTimeAsync(0)
     expect(sockets).toHaveLength(2)
     old.open()
@@ -535,7 +584,7 @@ describe('WebSocketGameClient: switching rooms and teardown', () => {
     let release: (r: Response) => void = () => {}
     const slow = vi.fn(() => new Promise<Response>((r) => (release = r))) as unknown as typeof fetch
     const { client, sockets } = setup({ fetchFn: slow })
-    const created = client.createRoom('Ann')
+    const created = client.createRoom('Ann', '')
     const join = client.joinRoom('ABCD', 'Ann')
     const socket = sockets[0]
     socket.open()

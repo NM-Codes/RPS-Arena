@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BOT_STRATEGIES } from './bots'
 import {
-  BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_GRACE_MS, REVEAL_MS, ROUND_MS,
+  BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS, REVEAL_MS, ROUND_MS,
 } from './constants'
 import { newRoom, nextDueAt, step, tick, type Action, type Ctx, type Room } from './engine'
 import { drawModifiers, TOTAL_ROUNDS } from './modifiers'
@@ -36,7 +36,7 @@ const START = 10_000
 
 /** Lobby with `humans` humans (p1..pN, p1 host) and `bots` bots, started at START. */
 function game(humans: number, bots = 0): Room {
-  let room = newRoom('ABCD', ctx(0))
+  let room = newRoom('ABCD', ctx(0), 'Test room')
   for (let i = 1; i <= humans; i++) room = run(room, { type: 'join', playerId: `p${i}`, name: `P${i}` }, 100 + i)
   for (let i = 0; i < bots; i++) room = run(room, { type: 'addBot', by: 'p1' }, 200 + i)
   return run(room, { type: 'start', by: 'p1' }, START)
@@ -61,7 +61,7 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('engine start', () => {
   it('draws modifiers with rng, opens round 1 and resets totals', () => {
-    let room = newRoom('ABCD', ctx(0))
+    let room = newRoom('ABCD', ctx(0), 'Test room')
     room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     room = run(room, { type: 'join', playerId: 'p2', name: 'Bob' }, 2)
     room = { ...room, seats: room.seats.map((s) => ({ ...s, total: 5 })) }
@@ -78,7 +78,7 @@ describe('engine start', () => {
 
   it('schedules each bot lock at round start with a strategy from BOT_STRATEGIES', () => {
     const spies = BOT_STRATEGIES.map((entry) => vi.spyOn(entry, 'pick'))
-    let room = newRoom('ABCD', ctx(0))
+    let room = newRoom('ABCD', ctx(0), 'Test room')
     room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     room = run(room, { type: 'addBot', by: 'p1' }, 2)
     room = run(room, { type: 'addBot', by: 'p1' }, 3)
@@ -127,7 +127,7 @@ describe('engine submitMove', () => {
   })
 
   it('rejects moves outside choosing and from unknown, bot or left seats', () => {
-    let lobby = newRoom('ABCD', ctx(0))
+    let lobby = newRoom('ABCD', ctx(0), 'Test room')
     lobby = run(lobby, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     expect(err(lobby, { type: 'submitMove', by: 'p1', move: 'rock' }, 2)).toBe('Not accepting moves right now')
 
@@ -292,7 +292,7 @@ describe('engine tick', () => {
     const ats = Object.values(withBots.botPlan).map((p) => p.at)
     expect(nextDueAt(withBots)).toBe(Math.min(...ats))
     expect(nextDueAt(game(2))).toBe(START + ROUND_MS)
-    let lobby = newRoom('ABCD', ctx(0))
+    let lobby = newRoom('ABCD', ctx(0), 'Test room')
     lobby = run(lobby, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     expect(nextDueAt(lobby)).toBeNull()
   })
@@ -451,6 +451,12 @@ describe('engine playAgain', () => {
     // The disconnected human keeps the seat, and the lobby grace runs from the moment of playAgain.
     const again = START + 21 * 60_000 + 1
     expect(seat(room, 'p2').disconnectedAt).toBe(again)
+    // 3 seats with a connected human start a fresh countdown, which ends before the 60 s grace.
+    expect(room.lobbyStartsAt).toBe(again + LOBBY_COUNTDOWN_MS)
+    expect(nextDueAt(room)).toBe(again + LOBBY_COUNTDOWN_MS)
+    // Once the last connected human is gone the countdown is cancelled and the grace removal applies.
+    room = run(room, { type: 'disconnect', playerId: 'p1' }, again + 10)
+    expect(room.lobbyStartsAt).toBeNull()
     expect(nextDueAt(room)).toBe(again + LOBBY_GRACE_MS)
     room = tick(room, ctx(again + LOBBY_GRACE_MS))
     expect(room.seats.map((s) => s.id)).toEqual(['p1', bots(room)[0].id])
@@ -470,21 +476,26 @@ describe('engine playAgain', () => {
 
 describe('engine lobby grace', () => {
   it('a lobby seat disconnected for 60 s is removed by tick, with host handover', () => {
-    let room = newRoom('ABCD', ctx(0))
+    let room = newRoom('ABCD', ctx(0), 'Test room')
     room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     room = run(room, { type: 'join', playerId: 'p2', name: 'Bob' }, 2)
+    // With nobody connected there is no countdown, so only the grace deadlines are due.
     room = run(room, { type: 'disconnect', playerId: 'p1' }, 5000)
+    room = run(room, { type: 'disconnect', playerId: 'p2' }, 5001)
     expect(room.hostId).toBe('p1')
+    expect(room.lobbyStartsAt).toBeNull()
     expect(nextDueAt(room)).toBe(5000 + LOBBY_GRACE_MS)
     expect(tick(room, ctx(5000 + LOBBY_GRACE_MS - 1)).hostId).toBe('p1')
     room = tick(room, ctx(5000 + LOBBY_GRACE_MS))
     expect(room.seats.map((s) => s.id)).toEqual(['p2'])
+    expect(room.hostId).toBeNull() // no connected human to hand over to yet
+    room = run(room, { type: 'reconnect', playerId: 'p2' }, 5000 + LOBBY_GRACE_MS + 1)
     expect(room.hostId).toBe('p2')
     expect(nextDueAt(room)).toBeNull()
   })
 
   it('a reconnect within the grace keeps the seat', () => {
-    let room = newRoom('ABCD', ctx(0))
+    let room = newRoom('ABCD', ctx(0), 'Test room')
     room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     room = run(room, { type: 'disconnect', playerId: 'p1' }, 5000)
     room = run(room, { type: 'reconnect', playerId: 'p1' }, 6000)
@@ -494,12 +505,12 @@ describe('engine lobby grace', () => {
 
 describe('engine cleanup', () => {
   it('newRoom counts as empty from creation', () => {
-    const room = newRoom('ABCD', ctx(5))
+    const room = newRoom('ABCD', ctx(5), 'Test room')
     expect(room).toMatchObject({ emptySince: 5, finishedAt: null, cleanupAt: 5 + EMPTY_ROOM_MS })
   })
 
   it('cleanupAt is 30 min after the last connected human leaves the lobby; tick at it closes', () => {
-    let room = newRoom('ABCD', ctx(0))
+    let room = newRoom('ABCD', ctx(0), 'Test room')
     room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 1)
     room = run(room, { type: 'addBot', by: 'p1' }, 2)
     expect(room).toMatchObject({ emptySince: null, cleanupAt: null })
