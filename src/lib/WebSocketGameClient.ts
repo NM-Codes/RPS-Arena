@@ -34,6 +34,8 @@ type Request = DistributiveOmit<ClientMessage, 'reqId'>
 
 export const SESSION_KEY = 'rps-arena:session'
 export const CONNECTION_LOST = 'Connection lost'
+/** Shown when the socket closed before the room answered a join: says what to do, unlike CONNECTION_LOST. */
+export const JOIN_UNREACHABLE = 'Could not reach the room. Check your connection and try again.'
 export const REPLACED_NOTICE = 'You joined from another tab or device'
 export const ROOM_GONE_NOTICE = 'That room is no longer available'
 export { INVALID_CODE }
@@ -155,6 +157,8 @@ export class WebSocketGameClient implements GameClient {
   private socket: SocketLike | null = null
   /** Code of the room the current socket is for. */
   private socketCode = ''
+  /** Close code of the last socket that closed on its own; only used for diagnostics. */
+  private lastCloseCode: number | null = null
   /** True once join or resume succeeded on the current socket; game requests wait for it. */
   private ready = false
   private session: Session | null = null
@@ -301,7 +305,13 @@ export class WebSocketGameClient implements GameClient {
       this.setState(EMPTY_STATE)
       this.openSocket(code)
     }
-    return this.sendRequest({ type: 'join', name }, true)
+    return this.sendRequest({ type: 'join', name }, true).then((result) => {
+      if (result.ok || result.error !== CONNECTION_LOST) return result
+      // The socket closed before the room answered. The server always answers with its own error
+      // text when it refuses a join, so this points at the network or browser, not at the room.
+      console.warn(`[rps-arena] join failed: socket closed before the room answered (close code ${this.lastCloseCode ?? 'unknown'})`)
+      return fail(JOIN_UNREACHABLE)
+    })
   }
 
   private openSocket(code: string): void {
@@ -398,6 +408,7 @@ export class WebSocketGameClient implements GameClient {
   }
 
   private handleClose(code: number): void {
+    this.lastCloseCode = code
     this.socket = null
     this.ready = false
     this.resumeReqId = null
