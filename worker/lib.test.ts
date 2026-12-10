@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { newRoom, nextDueAt, step } from '../src/shared/engine'
 import type { Room } from '../src/shared/engine'
 import {
-  acceptUpsert, CREATE_RETRY_AFTER_SECONDS, createLimitKey, createRateLimitedBody, DIRECTORY_MAX_ROWS, earliest, finalRoomName, ghostSeatIds, isRoomSummary, isSameOrigin, isWebSocketUpgrade, LEGACY_ROOM_NAME, MAX_CREATE_BODY_BYTES,
+  acceptUpsert, checkCreateRate, CREATE_LIMIT, CREATE_MAX_KEYS, CREATE_WINDOW_MS, createLimitKey, createRateLimitedBody, DIRECTORY_MAX_ROWS, earliest, finalRoomName, ghostSeatIds, isRoomSummary, isSameOrigin, isWebSocketUpgrade, LEGACY_ROOM_NAME, MAX_CREATE_BODY_BYTES,
   MAX_FRAME_BYTES, normalizeStoredRoom, parseCreateBody, parseRoute, randomToken, readFrame, safeEqual, summaryKey, toAction,
 } from './lib'
 
@@ -263,8 +263,54 @@ describe('create rate limit helpers', () => {
     expect(createLimitKey('  ')).toBe('unknown')
   })
 
-  it('builds the 429 body and retry delay', () => {
+  it('builds the 429 body', () => {
     expect(createRateLimitedBody()).toEqual({ error: 'Too many rooms created, try again in a minute' })
-    expect(CREATE_RETRY_AFTER_SECONDS).toBe(60)
+  })
+})
+
+describe('checkCreateRate (sliding window per key)', () => {
+  const T0 = 1_000_000
+
+  it('allows CREATE_LIMIT creations, then refuses with a retry delay', () => {
+    const hits = new Map<string, number[]>()
+    for (let i = 0; i < CREATE_LIMIT; i++) {
+      expect(checkCreateRate(hits, 'ip', T0 + i).allowed).toBe(true)
+    }
+    const refused = checkCreateRate(hits, 'ip', T0 + 1000)
+    expect(refused.allowed).toBe(false)
+    // The oldest hit (T0) leaves the window at T0 + 60 s, which is 59 s away.
+    expect(refused.retryAfterSeconds).toBe(59)
+  })
+
+  it('does not record a refused attempt, so waiting works', () => {
+    const hits = new Map<string, number[]>()
+    for (let i = 0; i < CREATE_LIMIT; i++) checkCreateRate(hits, 'ip', T0)
+    for (let i = 0; i < 100; i++) expect(checkCreateRate(hits, 'ip', T0 + 5000).allowed).toBe(false)
+    expect(checkCreateRate(hits, 'ip', T0 + CREATE_WINDOW_MS + 1).allowed).toBe(true)
+  })
+
+  it('slides: old hits stop counting one by one', () => {
+    const hits = new Map<string, number[]>()
+    for (let i = 0; i < CREATE_LIMIT; i++) checkCreateRate(hits, 'ip', T0 + i * 1000)
+    expect(checkCreateRate(hits, 'ip', T0 + 30_000).allowed).toBe(false)
+    // After the first hit expired exactly one slot is free.
+    expect(checkCreateRate(hits, 'ip', T0 + CREATE_WINDOW_MS + 1).allowed).toBe(true)
+    expect(checkCreateRate(hits, 'ip', T0 + CREATE_WINDOW_MS + 2).allowed).toBe(false)
+  })
+
+  it('keeps separate budgets per key', () => {
+    const hits = new Map<string, number[]>()
+    for (let i = 0; i < CREATE_LIMIT; i++) checkCreateRate(hits, 'a', T0)
+    expect(checkCreateRate(hits, 'a', T0).allowed).toBe(false)
+    expect(checkCreateRate(hits, 'b', T0).allowed).toBe(true)
+  })
+
+  it('bounds the number of tracked keys', () => {
+    const hits = new Map<string, number[]>()
+    for (let i = 0; i < CREATE_MAX_KEYS + 50; i++) checkCreateRate(hits, `ip${i}`, T0)
+    expect(hits.size).toBeLessThanOrEqual(CREATE_MAX_KEYS)
+    // Expired keys are dropped first when the bound is reached.
+    checkCreateRate(hits, 'late', T0 + CREATE_WINDOW_MS + 10)
+    expect(hits.has('late')).toBe(true)
   })
 })

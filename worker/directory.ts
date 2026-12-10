@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { DirectoryMessage } from '../src/shared/protocol'
 import type { RoomSummary } from '../src/types/game'
-import { acceptUpsert, DIRECTORY_MAX_ROWS, DIRECTORY_TTL_MS, isRoomSummary, isWebSocketUpgrade } from './lib'
+import { acceptUpsert, checkCreateRate, type CreateCheck, DIRECTORY_MAX_ROWS, DIRECTORY_TTL_MS, isRoomSummary, isWebSocketUpgrade } from './lib'
 
 const CLOSE_POLICY = 1008
 
@@ -28,6 +28,15 @@ export class Directory extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       )
     `)
+  }
+
+  /** In-memory hits per IP for POST /api/create. Lost when the object is evicted: fine for a flood guard. */
+  private readonly createHits = new Map<string, number[]>()
+
+  /** RPC: counts a room creation for `key` (the client IP) and says whether it is allowed. */
+  async checkCreate(key: string): Promise<CreateCheck> {
+    if (typeof key !== 'string' || key === '') return { allowed: true, retryAfterSeconds: 0 }
+    return checkCreateRate(this.createHits, key, Date.now())
   }
 
   /** RPC: add or refresh a room. Broadcasts only when what clients see has changed. */
