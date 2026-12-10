@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { ROOM_NAME_MAX } from '../../shared/constants'
-import { createErrorField, roomCountMessage, roomNameError } from './createForm'
+import { MAX_PLAYERS, MIN_PLAYERS, ROOM_NAME_MAX, ROUND_MS } from '../../shared/constants'
+import { TOTAL_ROUNDS } from '../../shared/modifiers'
+import { createErrorField, createFieldError, createInfoChips, roomCountMessage, roomNameError } from './createForm'
 
 describe('roomNameError', () => {
   it('accepts empty and whitespace-only (the default is used)', () => {
@@ -18,10 +19,35 @@ describe('roomNameError', () => {
 })
 
 describe('createErrorField', () => {
-  it('sends room name errors to the room name field, everything else to the name', () => {
+  it('sends room name errors to the room name field and name errors to the name', () => {
     expect(createErrorField('Room name must be at most 30 characters')).toBe('roomName')
     expect(createErrorField('Name is required')).toBe('name')
-    expect(createErrorField('Connection problem, try again')).toBe('name')
+    expect(createErrorField('Name already taken')).toBe('name')
+  })
+  it('shows errors about the attempt itself by the submit button', () => {
+    expect(createErrorField('Connection problem, try again')).toBe('form')
+    expect(createErrorField('Too many rooms created, try again in a minute')).toBe('form')
+  })
+})
+
+describe('createFieldError', () => {
+  it('checks the name first, then the room name', () => {
+    expect(createFieldError('', 'x'.repeat(ROOM_NAME_MAX + 1))).toEqual({ field: 'name', error: 'Name is required' })
+    expect(createFieldError('Najah', 'x'.repeat(ROOM_NAME_MAX + 1))?.field).toBe('roomName')
+  })
+  it('passes a valid name with an empty room name', () => {
+    expect(createFieldError('  Najah ', '')).toBeNull()
+  })
+})
+
+describe('createInfoChips', () => {
+  it('derives the settings from the engine constants', () => {
+    expect(createInfoChips()).toEqual([
+      `${TOTAL_ROUNDS} rounds`,
+      `${MIN_PLAYERS}-${MAX_PLAYERS} players`,
+      `${ROUND_MS / 1000} s per round`,
+      'Bots allowed',
+    ])
   })
 })
 

@@ -458,5 +458,10 @@ export function roomSummary(room: Room): RoomSummary | null {
   if (room.closed || room.phase !== 'lobby') return null
   const players = seatCount(room)
   if (players >= MAX_PLAYERS || !room.seats.some(isConnectedHuman)) return null
-  return { code: room.code, name: room.name, players, maxPlayers: MAX_PLAYERS }
+  const host = findSeat(room, room.hostId ?? '') ?? room.seats.find((s) => !s.left)
+  return {
+    code: room.code, name: room.name, players, maxPlayers: MAX_PLAYERS,
+    hostName: host && !host.left ? host.name : room.seats.find((s) => !s.left)?.name ?? '',
+    startsAt: room.lobbyStartsAt,
+  }
 }

@@ -179,7 +179,27 @@ describe('lobby countdown', () => {
 describe('roomSummary', () => {
   it('summarises an open lobby', () => {
     const room = join(join(empty(), 1, 100), 2, 200)
-    expect(roomSummary(room)).toEqual({ code: 'ABCD', name: 'Friday', players: 2, maxPlayers: MAX_PLAYERS })
+    const summary = roomSummary(room)
+    expect(summary).toMatchObject({ code: 'ABCD', name: 'Friday', players: 2, maxPlayers: MAX_PLAYERS })
+    expect(summary?.startsAt).toBe(room.lobbyStartsAt)
+  })
+
+  it('names the host seat and carries the countdown end (null while waiting)', () => {
+    const one = join(empty(), 1, 100)
+    expect(roomSummary(one)).toMatchObject({ hostName: one.seats.find((s) => s.id === one.hostId)?.name, startsAt: null })
+    const two = join(one, 2, 200)
+    expect(typeof roomSummary(two)?.startsAt).toBe('number')
+  })
+
+  it('falls back to the first seat that has not left when the host seat is missing, and to empty', () => {
+    const open = join(join(empty(), 1, 100), 2, 200)
+    const left = { ...open, hostId: null, seats: open.seats.map((s, i) => (i === 0 ? { ...s, left: true } : s)) }
+    expect(roomSummary(left)?.hostName).toBe(open.seats[1].name)
+    const stale = { ...open, hostId: 'nobody' }
+    expect(roomSummary(stale)?.hostName).toBe(open.seats[0].name)
+    const onlyBots = { ...open, hostId: null, seats: open.seats.map((s) => ({ ...s, left: true })) }
+    // all seats left: the room is not listed at all
+    expect(roomSummary(onlyBots)).toBeNull()
   })
 
   it('returns null for a started, closed or full room', () => {

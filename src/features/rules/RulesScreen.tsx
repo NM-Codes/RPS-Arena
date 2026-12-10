@@ -1,4 +1,6 @@
 import { Button } from '../../components/ui/Button'
+import { PageShell } from '../../components/ui/PageShell'
+import { useNav } from '../../hooks/useNav'
 
 const steps = [
   { title: 'Pick in secret', body: 'Each round, everyone chooses Rock, Paper or Scissors before the timer runs out.' },
@@ -10,29 +12,26 @@ const steps = [
 ]
 
 export function RulesScreen({ onBack }: { onBack: () => void }) {
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-8 px-4 py-10 text-text">
-      <Button variant="ghost" onClick={onBack} className="self-start">
-        Back
-      </Button>
-      <h1 className="text-4xl font-bold">How to play</h1>
+  const { go } = useNav()
 
+  return (
+    <PageShell title="How to play" eyebrow="Rules" onBack={onBack} width="lg">
       <ol className="flex flex-col gap-4">
         {steps.map((s, i) => (
-          <li key={s.title} className="glass flex gap-4 rounded-lg p-4">
+          <li key={s.title} className="glass flex gap-4 rounded-2xl p-4">
             <span aria-hidden="true" className="w-6 shrink-0 text-2xl font-bold text-neon">
               {i + 1}
             </span>
             <div>
-              <h2 className="text-lg font-semibold">{s.title}</h2>
+              <h2 className="text-lg font-semibold text-white">{s.title}</h2>
               <p className="text-muted">{s.body}</p>
             </div>
           </li>
         ))}
       </ol>
 
-      <section className="flex flex-col gap-3 glass rounded-lg p-4">
-        <h2 className="text-lg font-semibold">Worked example</h2>
+      <section className="flex flex-col gap-3 glass rounded-2xl p-4">
+        <h2 className="text-lg font-semibold text-white">Worked example</h2>
         <p className="text-muted">
           10 players: 5 Rock, 3 Scissors, 2 Paper. The round modifier is{' '}
           <span className="font-semibold text-pop-text">Paper +0.5</span>.
@@ -49,6 +48,12 @@ export function RulesScreen({ onBack }: { onBack: () => void }) {
         </p>
       </section>
       <p className="text-muted">Ten rounds. Highest total wins; ties share the win.</p>
-    </main>
+
+      <div>
+        <Button variant="ghost" onClick={() => go('tutorial')}>
+          Replay the tutorial
+        </Button>
+      </div>
+    </PageShell>
   )
 }

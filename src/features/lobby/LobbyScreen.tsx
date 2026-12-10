@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "../../components/ui/Button";
+import { PageShell } from "../../components/ui/PageShell";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { useGame } from "../../hooks/useGame";
 import { settle, type ClientResult } from "../../lib/gameClient";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../../shared/constants";
 import { leaveAndFocusHome } from "../../app/leave";
 import { LobbyCountdown } from "./LobbyCountdown";
+import { buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from "./seats";
 import { addedPlayer, canAddBot, canStart as canStartGame, isHost, nextRemoveIndex } from "./rules";
 
 export function LobbyScreen() {
@@ -41,14 +45,14 @@ export function LobbyScreen() {
   useEffect(() => {
     const it = intent.current;
     if (!it) return;
-    const removeButtons = () =>
+    const removeButtons = (except: string) =>
       Array.from(
         listRef.current?.querySelectorAll<HTMLButtonElement>("[data-remove-bot]") ?? [],
-      );
+      ).filter((b) => b.dataset.removeBot !== except);
     if (it.kind === "remove") {
       if (state.players.some((p) => p.id === it.id)) return;
       intent.current = null;
-      const buttons = removeButtons();
+      const buttons = removeButtons(it.id);
       const next = nextRemoveIndex(buttons.length, it.index);
       (next !== null ? buttons[next] : addBotRef.current ?? playersHeadingRef.current)?.focus();
       setBotMessage(`Removed ${it.name}`);
@@ -61,19 +65,49 @@ export function LobbyScreen() {
     }
   }, [state.players]);
 
+  const reduceMotion = usePrefersReducedMotion();
+  const seatsFilled = state.players.filter((p) => !p.left).length;
+  const slots = buildSeatSlots(state.players, MAX_PLAYERS);
   const host = isHost(state);
   const canStart = canStartGame(state.players);
   const addBotAllowed = canAddBot(state.players);
 
-  async function copyCode() {
+  const inviteUrl = buildInviteUrl(window.location.origin, state.roomCode);
+  const canShare = typeof navigator.share === "function";
+
+  async function copy(text: string, done: string, fallback: string) {
     try {
-      await navigator.clipboard.writeText(state.roomCode);
-      setCopyMessage("Room code copied.");
+      await navigator.clipboard.writeText(text);
+      setCopyMessage(done);
     } catch {
       // Clipboard can be missing (insecure context) or denied.
-      setCopyMessage(
-        `Could not copy. Share the code ${state.roomCode} manually.`,
-      );
+      setCopyMessage(fallback);
+    }
+  }
+
+  function copyCode() {
+    void copy(
+      state.roomCode,
+      "Room code copied.",
+      `Could not copy. Share the code ${state.roomCode} manually.`,
+    );
+  }
+
+  function copyInvite() {
+    void copy(inviteUrl, "Invite link copied.", `Could not copy. Share this link manually: ${inviteUrl}`);
+  }
+
+  async function share() {
+    try {
+      await navigator.share({
+        title: state.roomName || "RPS Arena",
+        text: buildShareText(state.roomName, state.roomCode),
+        url: inviteUrl,
+      });
+    } catch (e) {
+      // Closing the share sheet is not an error.
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setCopyMessage(`Could not open sharing. Share this link manually: ${inviteUrl}`);
     }
   }
 
@@ -117,156 +151,185 @@ export function LobbyScreen() {
     void botAction(() => client.removeBot(id), { kind: "remove", id, name, index });
   }
 
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-8 px-4 py-10 text-text">
-      <header className="flex flex-col gap-3">
-        <p className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
-          Lobby
-        </p>
-        <h1 className="text-3xl leading-tight font-bold break-words sm:text-4xl">
-          {state.roomName || "Waiting for the arena to fill"}
-        </h1>
-      </header>
+  const seatMotion = reduceMotion
+    ? { initial: false as const, exit: { opacity: 0, transition: { duration: 0 } } }
+    : {
+        layout: true,
+        initial: { opacity: 0, scale: 0.9 },
+        animate: { opacity: 1, scale: 1 },
+        exit: { opacity: 0, scale: 0.9 },
+        transition: { duration: 0.22, ease: "easeOut" as const },
+      };
+  const badge = "shrink-0 rounded-full border px-2 text-xs font-semibold whitespace-nowrap";
 
+  return (
+    <PageShell title={state.roomName || "Waiting for the arena to fill"} eyebrow="Lobby" width="xl">
       <LobbyCountdown
         startsAt={state.lobbyStartsAt}
-        seats={state.players.filter((p) => !p.left).length}
+        idleLabel={idleStatus(seatsFilled, host)}
       />
 
-      <section
-        aria-labelledby="code-heading"
-        className="flex flex-col gap-3 glass rounded-2xl p-5"
-      >
-        <h2 id="code-heading" className="text-sm font-medium text-muted">
-          Room code
+      <section aria-labelledby="code-heading" className="flex flex-col gap-4 glass rounded-2xl p-5 sm:p-6">
+        <h2 id="code-heading" className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
+          Invite players
         </h2>
         <p
-          className="font-mono text-5xl font-bold tracking-[0.3em] text-white sm:text-6xl"
+          className="font-mono text-5xl font-bold tracking-[0.25em] break-all text-white sm:text-7xl"
           aria-label={`Room code ${state.roomCode.split("").join(" ")}`}
         >
           {state.roomCode}
         </p>
-        <div className="flex flex-col gap-2">
-          <Button variant="ghost" onClick={copyCode} className="self-start">
+        <p className="text-sm break-all text-muted">
+          Invite link: <span className="text-text select-all">{inviteUrl}</span>
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="ghost" onClick={copyCode}>
             Copy code
           </Button>
-          <p role="status" className="min-h-5 text-sm text-muted">
-            {copyMessage}
-          </p>
+          <Button variant="ghost" onClick={copyInvite}>
+            Copy invite link
+          </Button>
+          {canShare && (
+            <Button variant="ghost" onClick={() => void share()}>
+              Share
+            </Button>
+          )}
         </div>
+        <p role="status" className="min-h-5 text-sm text-muted">
+          {copyMessage}
+        </p>
       </section>
 
-      <section
-        aria-labelledby="players-heading"
-        className="flex flex-col gap-3"
-      >
-        <h2
-          id="players-heading"
-          ref={playersHeadingRef}
-          tabIndex={-1}
-          className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon"
-        >
-          Players ({state.players.length})
-        </h2>
-        <ul ref={listRef} className="flex flex-col gap-2">
-          {state.players.map((p) => {
-            const botIndex = state.players.filter((q) => q.isBot).findIndex((q) => q.id === p.id);
-            return (
-            <li
-              key={p.id}
-              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 glass rounded-lg px-4 py-2"
-            >
-              <span className="min-w-0 font-medium break-words">{p.name}</span>
-              {p.id === state.hostId && (
-                <span className="rounded-full border border-muted px-2 text-xs whitespace-nowrap shrink-0 font-semibold text-text">
-                  Host
-                </span>
-              )}
-              {p.id === state.youId && (
-                <span className="rounded-full border border-neon px-2 text-xs whitespace-nowrap shrink-0 font-semibold text-neon">
-                  You
-                </span>
-              )}
-              {p.isBot && (
-                <span className="rounded-full border border-pop bg-rosewood px-2 text-xs whitespace-nowrap shrink-0 font-semibold text-white">
-                  AI
-                </span>
-              )}
-              {!p.connected && (
-                <span className="text-sm whitespace-nowrap text-muted">Disconnected</span>
-              )}
-              {host && p.isBot && (
-                <Button
-                  variant="ghost"
-                  className="ml-auto px-3 text-sm"
-                  data-remove-bot=""
-                  aria-disabled={botBusy || undefined}
-                  aria-label={`Remove ${p.name}`}
-                  onClick={() => removeBot(p.id, p.name, botIndex)}
+      <section aria-labelledby="players-heading" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2
+            id="players-heading"
+            ref={playersHeadingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon"
+          >
+            Players
+          </h2>
+          <p className="text-sm text-muted">{seatSummary(state.players.length, MAX_PLAYERS)}</p>
+        </div>
+        <ul ref={listRef} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {slots.map((slot) => {
+              if (slot.kind === "open") {
+                return (
+                  <motion.li
+                    key={slot.key}
+                    {...seatMotion}
+                    className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-neon/45 bg-neon/5 p-3 text-center"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex size-8 items-center justify-center rounded-full border border-neon/60 text-lg leading-none text-neon motion-safe:animate-pulse"
+                    >
+                      +
+                    </span>
+                    <span className="text-sm text-muted">Open seat</span>
+                  </motion.li>
+                );
+              }
+              const p = slot.player;
+              const presence = presenceText(p);
+              const botIndex = state.players.filter((q) => q.isBot).findIndex((q) => q.id === p.id);
+              return (
+                <motion.li
+                  key={slot.key}
+                  {...seatMotion}
+                  className="flex min-h-28 flex-col gap-2 glass rounded-2xl p-3"
                 >
-                  Remove
-                </Button>
-              )}
-            </li>
-            );
-          })}
+                  <span className="min-w-0 font-medium break-words text-text">{p.name}</span>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {p.id === state.hostId && (
+                      <span className={`${badge} border-muted text-text`}>Host</span>
+                    )}
+                    {p.id === state.youId && (
+                      <span className={`${badge} border-neon text-neon`}>You</span>
+                    )}
+                    {p.isBot && (
+                      <span className={`${badge} border-pop bg-rosewood text-white`}>AI</span>
+                    )}
+                    {presence && <span className="text-sm whitespace-nowrap text-muted">{presence}</span>}
+                  </span>
+                  {host && p.isBot && (
+                    <Button
+                      variant="ghost"
+                      className="mt-auto px-3 text-sm"
+                      data-remove-bot={p.id}
+                      aria-disabled={botBusy || undefined}
+                      aria-label={`Remove ${p.name}`}
+                      onClick={() => removeBot(p.id, p.name, botIndex)}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </motion.li>
+              );
+            })}
+          </AnimatePresence>
         </ul>
       </section>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         <p role="status" className="sr-only">
           {botMessage}
         </p>
         {host ? (
           <>
-            <Button
-              variant="ghost"
-              ref={addBotRef}
-              onClick={addBot}
-              aria-disabled={!addBotAllowed || botBusy || undefined}
-              aria-describedby="bot-hint"
-            >
-              Add bot
-            </Button>
-            <p id="bot-hint" className="text-sm text-muted">
-              {state.players.length >= MAX_PLAYERS
-                ? `The room is full (${MAX_PLAYERS} players).`
-                : addBotAllowed
-                  ? "Bots count as players and pick on their own."
-                  : "No more bot names are available."}
-            </p>
-            {botError && (
-              <p role="alert" className="text-sm text-danger">
-                {botError}
+            <div className="flex flex-col gap-2">
+              <Button
+                size="lg"
+                onClick={start}
+                aria-disabled={!canStart || starting || undefined}
+                aria-describedby="start-hint"
+              >
+                Start game
+              </Button>
+              <p id="start-hint" className="text-sm text-muted">
+                {canStart
+                  ? "Everyone in the list will play. Ready when you are."
+                  : `At least ${MIN_PLAYERS} players are needed to start.`}
               </p>
-            )}
-            <Button
-              onClick={start}
-              aria-disabled={!canStart || starting || undefined}
-              aria-describedby="start-hint"
-            >
-              Start game
-            </Button>
-            <p id="start-hint" className="text-sm text-muted">
-              {canStart
-                ? "Everyone in the list will play. Ready when you are."
-                : `At least ${MIN_PLAYERS} players are needed to start.`}
-            </p>
-            {startError && (
-              <p role="alert" className="text-sm text-danger">
-                {startError}
+              {startError && (
+                <p role="alert" className="text-sm text-danger">
+                  {startError}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              <Button
+                variant="ghost"
+                ref={addBotRef}
+                onClick={addBot}
+                aria-disabled={!addBotAllowed || botBusy || undefined}
+                aria-describedby="bot-hint"
+              >
+                Add bot
+              </Button>
+              <p id="bot-hint" className="text-sm text-muted">
+                {state.players.length >= MAX_PLAYERS
+                  ? `The room is full (${MAX_PLAYERS} players).`
+                  : addBotAllowed
+                    ? "Bots count as players and pick on their own."
+                    : "No more bot names are available."}
               </p>
-            )}
+              {botError && (
+                <p role="alert" className="text-sm text-danger">
+                  {botError}
+                </p>
+              )}
+            </div>
           </>
         ) : (
-          <p className="glass rounded-lg px-4 py-3 text-muted">
-            Waiting for the host to start
-          </p>
+          <p className="glass rounded-2xl px-5 py-3 text-muted">Waiting for the host to start</p>
         )}
         <Button variant="ghost" onClick={() => leaveAndFocusHome(client)}>
           Leave
         </Button>
       </div>
-    </main>
+    </PageShell>
   );
 }
