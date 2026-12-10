@@ -9,7 +9,7 @@ import { validateName } from './validation'
 const ctx: Ctx = { now: 1000, rng: () => 0.5 }
 
 function withPlayers(n: number): Room {
-  let room = newRoom('ABCD', ctx)
+  let room = newRoom('ABCD', ctx, 'Test room')
   for (let i = 0; i < n; i++) {
     const res = step(room, { type: 'join', playerId: `p${i}`, name: `Player${i}` }, ctx)
     room = res.room

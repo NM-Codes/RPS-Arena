@@ -9,3 +9,5 @@ export const BOT_MIN_DELAY_MS = 1000
 export const BOT_MAX_DELAY_MS = 10000
 export const BOT_NAMES = ['Botty', 'Robo', 'Clank', 'Pixel', 'Gizmo', 'Turbo', 'Nova', 'Zap']
 export const NAME_MAX = 20
+export const LOBBY_COUNTDOWN_MS = 30000
+export const ROOM_NAME_MAX = 30

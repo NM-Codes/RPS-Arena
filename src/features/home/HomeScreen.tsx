@@ -3,6 +3,10 @@ import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import { settle } from '../../lib/gameClient'
 import { joinErrorField } from '../../shared/errors'
+import { defaultRoomName, validateName } from '../../shared/validation'
+import { useRoomList } from '../../hooks/useRoomList'
+import { createErrorField, roomNameError } from './createForm'
+import { OpenRooms } from './OpenRooms'
 
 const inputClass =
   'min-h-11 w-full glass rounded-lg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon aria-[invalid=true]:border-danger'
@@ -11,7 +15,10 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   const { state, client } = useGame()
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
+  const [roomName, setRoomName] = useState('')
   const [nameError, setNameError] = useState('')
+  const [roomNameErr, setRoomNameErr] = useState('')
+  const [listError, setListError] = useState('')
   const [codeError, setCodeError] = useState('')
   const [pending, setPending] = useState(false)
   const [dismissedNotice, setDismissedNotice] = useState('')
@@ -24,41 +31,68 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
     }
   }, [])
 
-  function fail(field: 'name' | 'code', error: string) {
+  const { rooms, loaded, refresh } = useRoomList()
+
+  function clearErrors() {
+    setNameError('')
+    setRoomNameErr('')
+    setCodeError('')
+    setListError('')
+  }
+
+  function fail(field: 'name' | 'roomName' | 'code', error: string) {
     setNameError(field === 'name' ? error : '')
+    setRoomNameErr(field === 'roomName' ? error : '')
     setCodeError(field === 'code' ? error : '')
+    setListError('')
     // Move focus so the error is never off-screen on small viewports.
-    document.getElementById(field === 'name' ? 'player-name' : 'room-code')?.focus()
+    const id = field === 'name' ? 'player-name' : field === 'roomName' ? 'room-name' : 'room-code'
+    document.getElementById(id)?.focus()
   }
 
   async function create(e: FormEvent) {
     e.preventDefault()
     if (pending) return
     setDismissedNotice(state.notice)
-    setNameError('')
-    setCodeError('')
+    clearErrors()
+    const roomProblem = roomNameError(roomName)
+    if (roomProblem !== '') {
+      fail('roomName', roomProblem)
+      return
+    }
     setPending(true)
-    const result = await settle(() => client.createRoom(name))
+    const result = await settle(() => client.createRoom(name, roomName))
     // A successful create navigates away and unmounts this screen.
     if (!mounted.current) return
     setPending(false)
-    // Create has no code field, so every create error (name, connection, no free code) is shown under the name field.
-    if (!result.ok) fail('name', result.error)
+    // Create has no code field: name and room name errors go under their fields, the rest (connection, no free code) under the name.
+    if (!result.ok) fail(createErrorField(result.error), result.error)
   }
 
-  async function join(e: FormEvent) {
-    e.preventDefault()
+  /** Joins `target` with the entered name. `source` decides where a room-level error is shown. */
+  async function joinCode(target: string, source: 'form' | 'list') {
     if (pending) return
     setDismissedNotice(state.notice)
-    setNameError('')
-    setCodeError('')
+    clearErrors()
     setPending(true)
-    const result = await settle(() => client.joinRoom(code, name))
+    const result = await settle(() => client.joinRoom(target, name))
     if (!mounted.current) return
     setPending(false)
     if (result.ok) return
+    const field = joinErrorField(result.error)
+    if (source === 'list' && field === 'code') {
+      // Full, started or gone: say so next to the list and let it catch up.
+      setListError(`${target}: ${result.error}`)
+      refresh()
+      return
+    }
     // Room-level errors (not found, full, already started, bad code) belong to the code field.
-    fail(joinErrorField(result.error), result.error)
+    fail(field, result.error)
+  }
+
+  function join(e: FormEvent) {
+    e.preventDefault()
+    void joinCode(code, 'form')
   }
 
   // The client also reports a failed join as a notice; the field error already says it, so show it once.
@@ -67,7 +101,10 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
   // A notice left over from an earlier attempt ('Room not found' after a failed resume) is hidden once the
   // user submits again; a different, newer notice still shows.
   const notice =
-    state.notice === nameError || state.notice === codeError || state.notice === dismissedNotice ? '' : state.notice
+    [nameError, roomNameErr, codeError, dismissedNotice].includes(state.notice) ||
+    (listError !== '' && listError.endsWith(state.notice))
+      ? ''
+      : state.notice
   const connecting = pending || (state.connection === 'connecting' && state.roomCode === '')
 
   return (
@@ -120,10 +157,47 @@ export function HomeScreen({ onRules }: { onRules: () => void }) {
             </p>
           )}
         </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="room-name" className="font-medium">
+            Room name <span className="font-normal text-muted">(optional)</span>
+          </label>
+          <input
+            id="room-name"
+            className={inputClass}
+            value={roomName}
+            onChange={(e) => setRoomName(e.target.value)}
+            autoComplete="off"
+            maxLength={40}
+            placeholder={defaultRoomName(name.trim() || 'Najah')}
+            aria-invalid={roomNameErr !== ''}
+            aria-describedby={roomNameErr ? 'room-name-error' : undefined}
+          />
+          {roomNameErr && (
+            <p id="room-name-error" role="alert" className="text-sm text-danger">
+              {roomNameErr}
+            </p>
+          )}
+        </div>
         <Button type="submit" disabled={connecting}>
           Create room
         </Button>
       </form>
+
+      <OpenRooms
+        rooms={rooms}
+        loaded={loaded}
+        busy={connecting}
+        error={listError}
+        onJoin={(target) => {
+          // The list uses the name typed above; without one, ask for it first.
+          const valid = validateName(name)
+          if ('error' in valid) {
+            fail('name', valid.error)
+            return
+          }
+          void joinCode(target, 'list')
+        }}
+      />
 
       <form
         onSubmit={join}

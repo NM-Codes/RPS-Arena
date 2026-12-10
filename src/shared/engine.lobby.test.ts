@@ -11,18 +11,24 @@ function run(room: Room, action: Action, now = 1000): Room {
 }
 
 function lobby(...names: string[]): Room {
-  let room = newRoom('ABCD', ctx(0))
+  let room = newRoom('ABCD', ctx(0), 'Test room')
   names.forEach((name, i) => {
     room = run(room, { type: 'join', playerId: `p${i + 1}`, name }, 100 + i)
   })
   return room
 }
 
+// The engine starts the game when the 10th seat is taken, so a full lobby is built by hand.
+function fullLobby(): Room {
+  const room = lobby(...Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => `P${i}`))
+  return { ...room, seats: [...room.seats, { ...room.seats[0], id: 'p10', name: 'P10' }] }
+}
+
 describe('engine lobby', () => {
   it('newRoom starts as an empty lobby with a cleanup deadline', () => {
-    const room = newRoom('ABCD', ctx(5))
+    const room = newRoom('ABCD', ctx(5), 'Test room')
     expect(room).toMatchObject({
-      code: 'ABCD', phase: 'lobby', hostId: null, seats: [], round: 0, modifiers: [],
+      code: 'ABCD', name: 'Test room', lobbyStartsAt: null, phase: 'lobby', hostId: null, seats: [], round: 0, modifiers: [],
       moves: {}, botPlan: {}, history: [], endsAt: null, revealUntil: null,
       lastResult: null, winnerIds: [], emptySince: 5, finishedAt: null, cleanupAt: 5 + EMPTY_ROOM_MS, closed: false,
     })
@@ -66,7 +72,7 @@ describe('engine lobby', () => {
   })
 
   it('rejects join when the room is full', () => {
-    const room = lobby(...Array.from({ length: MAX_PLAYERS }, (_, i) => `P${i}`))
+    const room = fullLobby()
     expect(step(room, { type: 'join', playerId: 'x', name: 'Extra' }, ctx()).error).toBe('Room is full')
   })
 
@@ -92,7 +98,7 @@ describe('engine lobby', () => {
   })
 
   it('addBot fails at 10 seats and when names run out', () => {
-    const full = lobby(...Array.from({ length: MAX_PLAYERS }, (_, i) => `P${i}`))
+    const full = fullLobby()
     expect(step(full, { type: 'addBot', by: 'p1' }, ctx()).error).toBe('Room is full')
     let room = lobby('Ann')
     for (let i = 0; i < BOT_NAMES.length; i++) room = run(room, { type: 'addBot', by: 'p1' })

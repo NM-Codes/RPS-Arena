@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { RoomSummary } from '../types/game'
 import { parseClientMessage } from './protocol'
+import type { DirectoryMessage } from './protocol'
 
 const valid = [
   { type: 'join', name: 'Najah' },
@@ -55,5 +57,13 @@ describe('parseClientMessage', () => {
     expect(() => parseClientMessage(Symbol('x'))).not.toThrow()
     expect(() => parseClientMessage(Object.create(null))).not.toThrow()
     expect(() => parseClientMessage(new ArrayBuffer(4))).not.toThrow()
+  })
+})
+
+describe('DirectoryMessage', () => {
+  it('is the rooms frame of /ws/rooms', () => {
+    const msg: DirectoryMessage = { type: 'rooms', rooms: [{ code: 'ABCD', name: 'Fun', players: 2, maxPlayers: 10 }] }
+    expectTypeOf(msg.rooms).toEqualTypeOf<RoomSummary[]>()
+    expect(JSON.parse(JSON.stringify(msg))).toEqual(msg)
   })
 })

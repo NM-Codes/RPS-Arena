@@ -4,6 +4,7 @@ import { useGame } from "../../hooks/useGame";
 import { settle, type ClientResult } from "../../lib/gameClient";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../../shared/constants";
 import { leaveAndFocusHome } from "../../app/leave";
+import { LobbyCountdown } from "./LobbyCountdown";
 import { addedPlayer, canAddBot, canStart as canStartGame, isHost, nextRemoveIndex } from "./rules";
 
 export function LobbyScreen() {
@@ -122,10 +123,15 @@ export function LobbyScreen() {
         <p className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
           Lobby
         </p>
-        <h1 className="text-3xl leading-tight font-bold sm:text-4xl">
-          Waiting for the arena to fill
+        <h1 className="text-3xl leading-tight font-bold break-words sm:text-4xl">
+          {state.roomName || "Waiting for the arena to fill"}
         </h1>
       </header>
+
+      <LobbyCountdown
+        startsAt={state.lobbyStartsAt}
+        seats={state.players.filter((p) => !p.left).length}
+      />
 
       <section
         aria-labelledby="code-heading"

@@ -1,5 +1,5 @@
 import { MOVES } from '../types/game'
-import type { GameView, Move } from '../types/game'
+import type { GameView, Move, RoomSummary } from '../types/game'
 
 export type ClientMessage = { reqId: number } & (
   | { type: 'join'; name: string }
@@ -21,6 +21,9 @@ export type ServerMessage =
   | { type: 'ack'; reqId: number; error?: string }
   /** Fatal; the server closes the socket right after. */
   | { type: 'error'; message: string }
+
+/** Sent by /ws/rooms on connect and after every change of the open-room list (newest first). */
+export type DirectoryMessage = { type: 'rooms'; rooms: RoomSummary[] }
 
 const MAX_RAW_LENGTH = 1024
 

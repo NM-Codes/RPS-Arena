@@ -2,7 +2,7 @@ import type { ClientMessage, ServerMessage } from '../shared/protocol'
 import { TOTAL_ROUNDS } from '../shared/modifiers'
 import { normalizeCode } from '../shared/roomCode'
 import { INVALID_CODE, ROOM_CLOSED } from '../shared/errors'
-import { validateName } from '../shared/validation'
+import { validateName, validateRoomName } from '../shared/validation'
 import type { GameState, GameView, Move } from '../types/game'
 import { CONNECTION_ERROR, type ClientResult, type GameClient } from './gameClient'
 
@@ -42,7 +42,7 @@ export const ALREADY_IN_ROOM = 'Already in a room'
 
 export const PING_INTERVAL_MS = 25_000
 /**
- * While a round or reveal is running the client nudges the room this often. Cloudflare alarms can
+ * While a round, a reveal or the lobby countdown is running the client nudges the room this often. Cloudflare alarms can
  * arrive tens of seconds late; any message makes the room apply overdue timers and broadcast them.
  */
 export const SYNC_INTERVAL_MS = 4_000
@@ -57,6 +57,8 @@ const CLOSE_REPLACED = 4000
 
 const EMPTY_STATE: GameState = {
   roomCode: '',
+  roomName: '',
+  lobbyStartsAt: null,
   phase: 'lobby',
   round: 0,
   totalRounds: TOTAL_ROUNDS,
@@ -99,6 +101,7 @@ function parseServerMessage(data: unknown): ServerMessage | null {
       if (!isRecord(s) || typeof value.serverNow !== 'number') return null
       if (typeof s.roomCode !== 'string' || !Array.isArray(s.players) || typeof s.phase !== 'string') return null
       if (s.endsAt !== null && typeof s.endsAt !== 'number') return null
+      if (s.lobbyStartsAt != null && typeof s.lobbyStartsAt !== 'number') return null
       return { type: 'state', state: s as GameView, serverNow: value.serverNow }
     }
     case 'ack':
@@ -194,15 +197,25 @@ export class WebSocketGameClient implements GameClient {
 
   // ---------- GameClient ----------
 
-  async createRoom(name: string): Promise<ClientResult> {
+  async createRoom(name: string, roomName: string): Promise<ClientResult> {
     const valid = validateName(name)
     if ('error' in valid) return fail(valid.error)
+    // The Worker validates the room name too (and fills in the default); checking here only saves a round trip.
+    const trimmedRoomName = roomName.trim()
+    if (trimmedRoomName !== '') {
+      const validRoom = validateRoomName(trimmedRoomName)
+      if (!validRoom.ok) return fail(validRoom.error)
+    }
 
     // Something else may happen while the fetch is in flight (a join, a resume, leave, dispose).
     const sessionBefore = this.session
     let code: string | null
     try {
-      const response = await this.fetchFn(`${this.origin}/api/create`, { method: 'POST' })
+      const response = await this.fetchFn(`${this.origin}/api/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: trimmedRoomName, hostName: valid.name }),
+      })
       const body: unknown = await response.json().catch(() => null)
       if (!response.ok) {
         return fail(isRecord(body) && typeof body.error === 'string' ? body.error : CREATE_FAILED)
@@ -359,6 +372,8 @@ export class WebSocketGameClient implements GameClient {
         const next: GameState = {
           ...view,
           endsAt: view.endsAt === null ? null : view.endsAt - offset,
+          // Same server-to-local clock shift as endsAt, so the lobby countdown matches the server.
+          lobbyStartsAt: view.lobbyStartsAt == null ? null : view.lobbyStartsAt - offset,
           connection: 'connected',
           notice: '',
         }
@@ -507,7 +522,9 @@ export class WebSocketGameClient implements GameClient {
       if (socket === this.socket && socket.readyState === OPEN) this.trySend(socket, 'ping')
     }, PING_INTERVAL_MS)
     this.syncTimer = setInterval(() => {
-      const timed = this.state.phase === 'choosing' || this.state.phase === 'reveal'
+      const { phase, lobbyStartsAt } = this.state
+      // Rounds, reveals and the lobby auto-start countdown all rely on a server alarm that can be late.
+      const timed = phase === 'choosing' || phase === 'reveal' || (phase === 'lobby' && lobbyStartsAt !== null)
       if (timed && socket === this.socket && this.ready && socket.readyState === OPEN) void this.request({ type: 'sync' })
     }, SYNC_INTERVAL_MS)
   }

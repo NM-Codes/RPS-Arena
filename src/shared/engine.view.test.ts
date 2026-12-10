@@ -23,7 +23,7 @@ function run(room: Room, action: Action, now: number): Room {
 const START = 10_000
 
 function lobby(humans = 2, bots = 0): Room {
-  let room = newRoom('ABCD', ctx(0))
+  let room = newRoom('ABCD', ctx(0), 'Test room')
   for (let i = 1; i <= humans; i++) room = run(room, { type: 'join', playerId: `p${i}`, name: `P${i}` }, 100 + i)
   for (let i = 0; i < bots; i++) room = run(room, { type: 'addBot', by: 'p1' }, 200 + i)
   return room
@@ -139,14 +139,14 @@ describe('viewFor: lobby and seats', () => {
   it('builds a lobby view with null modifier and host id', () => {
     const v = viewFor(lobby(2, 1), 'p2')
     expect(v).toMatchObject({
-      roomCode: 'ABCD', phase: 'lobby', round: 0, totalRounds: TOTAL_ROUNDS, modifier: null,
+      roomCode: 'ABCD', roomName: 'Test room', lobbyStartsAt: 30102, phase: 'lobby', round: 0, totalRounds: TOTAL_ROUNDS, modifier: null,
       endsAt: null, youId: 'p2', hostId: 'p1', myMove: null, history: [], lastResult: null, winnerIds: [],
     })
     expect(v.players.map((p) => p.id)).toEqual(['p1', 'p2', 'bot-1'])
   })
 
   it('uses an empty hostId when there is no host', () => {
-    expect(viewFor(newRoom('ABCD', ctx(0)), 'x').hostId).toBe('')
+    expect(viewFor(newRoom('ABCD', ctx(0), 'Test room'), 'x').hostId).toBe('')
   })
 
   it('reports disconnected and left seats', () => {

@@ -24,6 +24,8 @@ const BOT_MAX_DELAY_MS = 10000
 
 const EMPTY_STATE: GameState = {
   roomCode: '',
+  roomName: '',
+  lobbyStartsAt: null,
   phase: 'lobby',
   round: 0,
   totalRounds: TOTAL_ROUNDS,
@@ -78,7 +80,7 @@ export class MockGameClient implements GameClient {
     }
   }
 
-  async createRoom(name: string, botCount = 3): Promise<ClientResult> {
+  async createRoom(name: string, _roomName: string, botCount = 3): Promise<ClientResult> {
     const parsed = validateName(name)
     if ('error' in parsed) return fail(parsed.error)
     const count = Math.max(0, Math.min(BOT_NAMES.length, Math.floor(botCount)))

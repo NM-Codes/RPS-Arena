@@ -27,6 +27,9 @@ export type RoundResult = {
 
 export type GameState = {
   roomCode: string
+  roomName: string
+  /** Server epoch ms when the lobby countdown ends; null when none runs. */
+  lobbyStartsAt: number | null
   phase: Phase
   round: number
   totalRounds: number
@@ -47,3 +50,5 @@ export type GameState = {
 
 /** What the server sends; the client adds `connection` and `notice`. */
 export type GameView = Omit<GameState, 'connection' | 'notice'>
+
+export type RoomSummary = { code: string; name: string; players: number; maxPlayers: number }
