@@ -7,7 +7,8 @@ export type ClientResult = { ok: true } | { ok: false; error: string }
  * in-memory MockGameClient and later by a WebSocket client.
  */
 export interface GameClient {
-  createRoom(name: string): Promise<ClientResult>
+  /** `roomName` may be empty: the server then uses the default "{Name}'s room". */
+  createRoom(name: string, roomName: string): Promise<ClientResult>
   joinRoom(code: string, name: string): Promise<ClientResult>
   startGame(): Promise<ClientResult>
   addBot(): Promise<ClientResult>

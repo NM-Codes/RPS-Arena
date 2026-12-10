@@ -1,10 +1,14 @@
 import { DurableObject } from 'cloudflare:workers'
-import { newRoom, nextDueAt, step, tick, viewFor } from '../src/shared/engine'
+import { newRoom, nextDueAt, roomSummary, step, tick, viewFor } from '../src/shared/engine'
 import type { Action, Ctx, Room as RoomState } from '../src/shared/engine'
 import { INVALID_SESSION, JOIN_FIRST, ROOM_CLOSED, ROOM_NOT_FOUND } from '../src/shared/errors'
 import { parseClientMessage } from '../src/shared/protocol'
 import type { ClientMessage, ServerMessage } from '../src/shared/protocol'
-import { ghostSeatIds, isWebSocketUpgrade, randomToken, readFrame, safeEqual, toAction } from './lib'
+import type { Directory } from './directory'
+import {
+  DIRECTORY_REFRESH_MS, earliest, ghostSeatIds, isWebSocketUpgrade, normalizeStoredRoom, randomToken, readFrame, safeEqual,
+  summaryKey, toAction,
+} from './lib'
 
 /** Per-socket data that survives hibernation. playerId is null until join/resume succeeds. */
 type Attachment = { playerId: string | null }
@@ -24,23 +28,36 @@ const OPEN = 1 // WebSocket.READY_STATE_OPEN
 export class Room extends DurableObject<Env> {
   private room: RoomState | null = null
   private tokens: Record<string, string> = {}
+  /**
+   * What was last sent to the Directory and when (in memory only: after an eviction the next
+   * check simply reports again). Reports are chained so they reach the Directory in order.
+   */
+  private reported: { key: string; at: number } | null = null
+  private reportChain: Promise<void> = Promise.resolve()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     // Answer keep-alive pings without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
     void ctx.blockConcurrencyWhile(async () => {
-      this.room = (await ctx.storage.get<RoomState>('room')) ?? null
+      // Rooms stored before room names existed lack name/lobbyStartsAt: fill the defaults.
+      this.room = normalizeStoredRoom(await ctx.storage.get<RoomState>('room'))
       this.tokens = (await ctx.storage.get<Record<string, string>>('tokens')) ?? {}
       await this.dropGhostSeats()
+      // Apply what came due while asleep (incl. the lobby countdown of a room stored before it
+      // existed), persist/reschedule if it changed, and re-report. Never awaits the Directory.
+      await this.advanceTime()
     })
   }
 
-  /** RPC from the Worker entry. False if this code is already in use. */
-  async init(code: string): Promise<boolean> {
+  /** RPC from the Worker entry. False if this code is already in use. `name` is already validated. */
+  async init(code: string, name: string): Promise<boolean> {
     if (this.room !== null) return false
-    this.room = newRoom(code, this.makeCtx())
+    this.room = newRoom(code, this.makeCtx(), name)
     this.tokens = {}
+    // A new room has no connected human, so it is not listed: nothing to report or remove yet.
+    // It is reported by the save that follows the creator's join (reporting never delays a request).
+    this.reported = { key: 'null', at: Date.now() }
     await this.save()
     return true
   }
@@ -264,8 +281,19 @@ export class Room extends DurableObject<Env> {
     await this.scheduleAlarm()
   }
 
+  /**
+   * Keeps the alarm on the next engine event (nextDueAt, which includes the lobby countdown) or,
+   * while the room is listed, on the next Directory refresh, whichever is first. Reports to the
+   * Directory first, so every store and every alarm also refreshes the list.
+   */
   private async scheduleAlarm(): Promise<void> {
-    const due = this.room === null ? null : nextDueAt(this.room)
+    this.reportToDirectory()
+    const room = this.room
+    // A listed room refreshes DIRECTORY_REFRESH_MS after its last report (or after now, when the
+    // last report failed and was forgotten, so it is retried).
+    const listed = room !== null && !room.closed && roomSummary(room) !== null
+    const refreshAt = listed ? (this.reported?.at ?? Date.now()) + DIRECTORY_REFRESH_MS : null
+    const due = room === null ? null : earliest(nextDueAt(room), refreshAt)
     const current = await this.ctx.storage.getAlarm()
     if (due === current) return
     if (due === null) await this.ctx.storage.deleteAlarm()
@@ -274,6 +302,7 @@ export class Room extends DurableObject<Env> {
 
   /** Closed room: tell every socket, close it, and delete all stored state and the alarm. */
   private async shutdown(): Promise<void> {
+    const code = this.room?.code
     for (const ws of this.ctx.getWebSockets()) {
       ws.serializeAttachment({ playerId: null } satisfies Attachment)
       send(ws, { type: 'error', message: ROOM_CLOSED })
@@ -283,6 +312,44 @@ export class Room extends DurableObject<Env> {
     this.tokens = {}
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
+    if (code !== undefined) this.sendToDirectory({ key: 'null', at: Date.now() }, (dir) => dir.remove(code))
+  }
+
+  // ---------- open-room list ----------
+
+  /**
+   * Tells the Directory about this room when its summary changed since the last report, or when a
+   * listed room is due for a refresh (the Directory drops entries it has not heard about for a while).
+   */
+  private reportToDirectory(): void {
+    const room = this.room
+    if (room === null) return
+    const summary = room.closed ? null : roomSummary(room)
+    const key = summaryKey(summary)
+    const now = Date.now()
+    const last = this.reported
+    if (last !== null && last.key === key && (summary === null || now - last.at < DIRECTORY_REFRESH_MS)) return
+    const code = room.code
+    this.sendToDirectory({ key, at: now }, (dir) => (summary === null ? dir.remove(code) : dir.upsert(summary)))
+  }
+
+  /**
+   * Best effort and never awaited by game code: a Directory failure or slowness must not fail or
+   * delay a game action. Calls run one after another so an upsert cannot overtake a later remove.
+   */
+  private sendToDirectory(next: { key: string; at: number }, call: (dir: DurableObjectStub<Directory>) => Promise<void>): void {
+    this.reported = next
+    const run = this.reportChain.then(async () => {
+      try {
+        await call(this.env.DIRECTORY.getByName('main'))
+      } catch (err) {
+        // Forget what we sent so the next check tries again.
+        if (this.reported === next) this.reported = null
+        console.warn('Directory report failed', err)
+      }
+    })
+    this.reportChain = run
+    this.ctx.waitUntil(run)
   }
 
   /** Sends every joined socket its own view. Never one shared view: that would leak moves. */

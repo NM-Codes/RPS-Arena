@@ -5,7 +5,7 @@ const START = 1_000_000
 
 function setup(botCount = 3) {
   const client = new MockGameClient({ rng: () => 0.5, roundMs: 15000 })
-  client.createRoom('Najah', botCount)
+  client.createRoom('Najah', '', botCount)
   return client
 }
 
@@ -149,7 +149,7 @@ describe('MockGameClient', () => {
     ['name over 20 chars', 'x'.repeat(21)],
   ])('createRoom and joinRoom reject %s', async (_label, name) => {
     const client = new MockGameClient({ rng: () => 0.5 })
-    expect((await client.createRoom(name, 2)).ok).toBe(false)
+    expect((await client.createRoom(name, '', 2)).ok).toBe(false)
     expect((await client.joinRoom('ABCD', name)).ok).toBe(false)
     expect(client.getState().players).toEqual([])
   })
@@ -170,7 +170,7 @@ describe('MockGameClient', () => {
 
   it('startGame fails with fewer than 2 players', async () => {
     const client = new MockGameClient({ rng: () => 0.5 })
-    client.createRoom('Najah', 0)
+    client.createRoom('Najah', '', 0)
     const before = client.getState()
     expect((await client.startGame()).ok).toBe(false)
     expect(client.getState()).toBe(before)
@@ -260,7 +260,7 @@ describe('MockGameClient', () => {
 
     it('uses revealAutoAdvanceMs when given', () => {
       const client = new MockGameClient({ rng: () => 0.5, revealAutoAdvanceMs: 1000 })
-      client.createRoom('Najah', 3)
+      client.createRoom('Najah', '', 3)
       client.startGame()
       toReveal(client)
       vi.advanceTimersByTime(1000)
@@ -291,7 +291,7 @@ describe('MockGameClient', () => {
     it('is cancelled by createRoom', () => {
       const client = startedClient()
       toReveal(client)
-      client.createRoom('Najah', 3)
+      client.createRoom('Najah', '', 3)
       vi.advanceTimersByTime(PAUSE * 2)
       expect(client.getState().phase).toBe('lobby')
       expect(vi.getTimerCount()).toBe(0)

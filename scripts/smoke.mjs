@@ -137,16 +137,153 @@ function connect(code, label) {
   return c
 }
 
-async function main() {
-  // --- create a room
-  const res = await fetch(`${origin}/api/create`, { method: 'POST', headers: { Origin: origin } })
-  const created = await res.json()
-  check(res.status === 200 && /^[A-Z0-9]{4,}$/.test(created.code ?? ''), `create room -> ${created.code}`)
-  const code = created.code
+/** POST /api/create with a JSON body; resolves with { status, body }. */
+async function createRoom(body) {
+  const res = await fetch(`${origin}/api/create`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return { status: res.status, body: await res.json() }
+}
 
-  // --- host and second player
+async function listRooms() {
+  const res = await fetch(`${origin}/api/rooms`)
+  const body = await res.json()
+  return { status: res.status, cache: res.headers.get('Cache-Control'), rooms: body.rooms }
+}
+
+/** Live /ws/rooms listener: keeps the latest list. */
+class RoomList {
+  constructor() {
+    this.rooms = null
+    this.frames = 0
+    this.waiters = []
+    this.ws = new WebSocket(`${wsBase}/ws/rooms`, { headers: { Origin: origin } })
+    this.ws.addEventListener('message', (e) => {
+      const m = JSON.parse(String(e.data))
+      if (m.type === 'rooms') {
+        this.rooms = m.rooms
+        this.frames += 1
+      }
+      for (const w of [...this.waiters]) w()
+    })
+  }
+  find(code) {
+    return this.rooms?.find((r) => r.code === code)
+  }
+  waitFor(pred, what, ms = 8000) {
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        if (!(this.rooms && pred())) return
+        clearTimeout(timer)
+        this.waiters = this.waiters.filter((w) => w !== done)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        this.waiters = this.waiters.filter((w) => w !== done)
+        reject(new Error(`room list: timed out waiting for ${what}`))
+      }, ms)
+      this.waiters.push(done)
+      done()
+    })
+  }
+  close() {
+    try {
+      this.ws.close()
+    } catch {}
+  }
+}
+
+async function main() {
+  // --- live room list (connect first so it sees the rooms appear)
+  const list = new RoomList()
+  open.push(list)
+  await list.waitFor(() => true, 'initial rooms frame')
+  check(Array.isArray(list.rooms), '/ws/rooms sends the list on connect')
+
+  const foreign = new WebSocket(`${wsBase}/ws/rooms`, { headers: { Origin: 'http://evil.example' } })
+  const foreignOpened = await new Promise((resolve) => {
+    foreign.addEventListener('open', () => resolve(true))
+    foreign.addEventListener('error', () => resolve(false))
+    foreign.addEventListener('close', () => resolve(false))
+  })
+  check(!foreignOpened, '/ws/rooms refuses a cross-origin socket')
+  try {
+    foreign.close()
+  } catch {}
+
+  // --- create validation
+  const badName = await createRoom({ hostName: 'Ann', roomName: 'x'.repeat(31) })
+  check(badName.status === 400 && typeof badName.body.error === 'string', `too-long room name -> 400 (${badName.body.error})`)
+  const noHost = await createRoom({ roomName: 'Fine' })
+  check(noHost.status === 400, 'missing hostName -> 400')
+  const dflt = await createRoom({ hostName: 'Ann', roomName: '' })
+  check(dflt.status === 200, 'empty room name accepted')
+  await sleep(20) // distinct creation times for the newest-first check
+
+  // --- create a named room; it is listed (HTTP and live socket)
+  const created = await createRoom({ hostName: 'Ann', roomName: '  Smoke   room ' })
+  check(created.status === 200 && /^[A-Z0-9]{4,}$/.test(created.body.code ?? ''), `create room -> ${created.body.code}`)
+  const code = created.body.code
+  // A created room has no player yet: it is NOT listed until its creator joins.
+  await sleep(300)
+  const before = await listRooms()
+  check(
+    before.status === 200 && before.cache === 'no-store' && !before.rooms.some((r) => r.code === code || r.code === dflt.body.code),
+    'GET /api/rooms does not list rooms nobody has joined',
+  )
+  check(!list.find(code) && !list.find(dflt.body.code), '/ws/rooms does not list rooms nobody has joined')
+  const DH = connect(dflt.body.code, 'Ann')
+  check((await DH.join('Ann')).error === undefined, 'default-name room: host joins')
+  await list.waitFor(() => list.find(dflt.body.code), 'default-name room appears').catch(() => {})
+  await sleep(20) // distinct listing times for the newest-first check
   const A = connect(code, 'Ann')
   check((await A.join('Ann')).error === undefined, 'host joins')
+  await list.waitFor(() => list.find(code), 'room appears on /ws/rooms').catch(() => {})
+  check(Boolean(list.find(code)), '/ws/rooms pushes the room once its creator joined')
+  const listed = await listRooms()
+  const entry = listed.rooms.find((r) => r.code === code)
+  check(entry?.name === 'Smoke room' && entry.players === 1 && entry.maxPlayers === 10, 'GET /api/rooms lists the room as "Smoke room" 1/10')
+  check(listed.rooms.find((r) => r.code === dflt.body.code)?.name === "Ann's room", 'empty room name became "Ann\'s room"')
+  check(listed.rooms[0]?.code === code, 'newest listed room is first')
+  DH.close()
+
+  // --- countdown room, started now and checked at the end (LOBBY_COUNTDOWN_MS is 30 s)
+  const countdownRoom = (await createRoom({ hostName: 'Cat', roomName: 'Countdown' })).body.code
+  const C1 = connect(countdownRoom, 'Cat')
+  const C2 = connect(countdownRoom, 'Dan')
+  check((await C1.join('Cat')).error === undefined && (await C2.join('Dan')).error === undefined, 'countdown room: 2 players join')
+  await C1.waitState((s) => s.players.length === 2 && s.lobbyStartsAt !== null, 'countdown starts')
+  const countdownSetAt = Date.now()
+  check(C1.state.lobbyStartsAt !== null, `countdown room: lobbyStartsAt set (${C1.state.lobbyStartsAt})`)
+  check(C1.state.roomName === 'Countdown', 'state carries the room name')
+
+  // --- fill a room to 10 seats: it starts at once and leaves the list
+  const fullRoom = (await createRoom({ hostName: 'Hal', roomName: 'Full house' })).body.code
+  const H = connect(fullRoom, 'Hal')
+  check((await H.join('Hal')).error === undefined, 'full room: host joins')
+  await list.waitFor(() => list.find(fullRoom)?.players === 1, 'full room shows 1/10').catch(() => {})
+  check(list.find(fullRoom)?.players === 1, '/ws/rooms shows the full-room host as 1/10')
+  // BOT_NAMES has 8 names, so 10 seats = 2 humans + 8 bots.
+  const I = connect(fullRoom, 'Ida')
+  check((await I.join('Ida')).error === undefined, 'full room: second human joins')
+  for (let i = 0; i < 8; i += 1) {
+    const ack = await H.request('addBot')
+    if (ack.error !== undefined) check(false, `addBot ${i + 1}: ${ack.error}`)
+  }
+  await H.waitState((s) => s.phase === 'choosing', 'full room starts at 10 seats')
+  check(H.state.phase === 'choosing' && H.state.players.length === 10, '10 seats start the game at once')
+  await list.waitFor(() => !list.find(fullRoom), 'full room leaves /ws/rooms').catch(() => {})
+  check(!list.find(fullRoom), '/ws/rooms drops the started room')
+  check(!(await listRooms()).rooms.some((r) => r.code === fullRoom), 'GET /api/rooms no longer lists the started room')
+  const late = connect(fullRoom, 'Late')
+  check(typeof (await late.join('Late')).error === 'string', 'join to the started room is refused')
+  late.close()
+  H.close()
+  I.close()
+
+  // --- host and second player
   const B = connect(code, 'Ben')
   check((await B.join('Ben')).error === undefined, 'second player joins')
   await A.waitState((s) => s.players.length === 2, 'host sees 2 players')
@@ -264,12 +401,21 @@ async function main() {
   check((await A.request('playAgain')).error === undefined, 'host playAgain acked')
   await A.waitState((s) => s.phase === 'lobby', 'back in lobby')
   check(A.state.phase === 'lobby' && A.state.winnerIds.length === 0 && A.state.players.length === 2, 'back in the lobby with both players')
+
+  // --- countdown room: the game starts by itself with the 2 players
+  const left = C1.state.lobbyStartsAt - Date.now()
+  await C1.waitState((s) => s.phase === 'choosing', 'countdown starts the game', Math.max(left, 0) + 10000)
+  check(
+    C1.state.phase === 'choosing' && C1.state.round === 1 && C1.state.players.length === 2 && C1.state.lobbyStartsAt === null,
+    `countdown started the game with 2 players (${Math.round((Date.now() - countdownSetAt) / 1000)} s after it began)`,
+  )
+  check(!(await listRooms()).rooms.some((r) => r.code === countdownRoom), 'started countdown room is no longer listed')
 }
 
 const watchdog = setTimeout(() => {
   console.error('Smoke test timed out')
   process.exit(1)
-}, 120000)
+}, 180000)
 
 try {
   await main()

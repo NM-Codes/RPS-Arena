@@ -1,13 +1,13 @@
 import { BOT_STRATEGIES } from './bots'
 import { GAME_STARTED, HOST_ONLY, NAME_TAKEN, ROOM_FULL } from './errors'
 import {
-  BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_GRACE_MS,
+  BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS,
   MAX_PLAYERS, MIN_PLAYERS, REVEAL_MS, ROUND_MS,
 } from './constants'
 import { drawModifiers, TOTAL_ROUNDS } from './modifiers'
 import { getWinners, scoreRound } from './scoring'
 import { sameName, validateName } from './validation'
-import type { GameView, Modifier, Move, Phase, RoundResult } from '../types/game'
+import type { GameView, Modifier, Move, Phase, RoomSummary, RoundResult } from '../types/game'
 
 export type Seat = {
   id: string
@@ -22,6 +22,7 @@ export type Seat = {
 
 export type Room = {
   code: string
+  name: string
   phase: Phase
   hostId: string | null
   round: number
@@ -40,6 +41,8 @@ export type Room = {
   finishedAt: number | null
   /** min(emptySince + EMPTY_ROOM_MS, finishedAt + FINISHED_ROOM_MS), or null. */
   cleanupAt: number | null
+  /** When the lobby countdown ends (epoch ms); null while fewer than 2 seats. */
+  lobbyStartsAt: number | null
   closed: boolean
 }
 
@@ -59,9 +62,10 @@ export type Action =
 
 type Result = { room: Room; error?: string }
 
-export function newRoom(code: string, ctx: Ctx): Room {
+export function newRoom(code: string, ctx: Ctx, name: string): Room {
   return {
     code,
+    name,
     phase: 'lobby',
     hostId: null,
     round: 0,
@@ -77,6 +81,7 @@ export function newRoom(code: string, ctx: Ctx): Room {
     emptySince: ctx.now, // a new room has no connected human yet
     finishedAt: null,
     cleanupAt: ctx.now + EMPTY_ROOM_MS,
+    lobbyStartsAt: null,
     closed: false,
   }
 }
@@ -209,9 +214,46 @@ function advance(room: Room, ctx: Ctx): Room {
   return room.round >= TOTAL_ROUNDS ? finish(room, ctx.now) : openRound(room, room.round + 1, ctx)
 }
 
+// Shared by the host's start and the lobby countdown.
+function startGame(room: Room, ctx: Ctx): Room {
+  const fresh: Room = {
+    ...room,
+    modifiers: drawModifiers(ctx.rng),
+    seats: room.seats.map((s) => ({ ...s, total: 0 })),
+    history: [], winnerIds: [], finishedAt: null, lobbyStartsAt: null,
+  }
+  return openRound(fresh, 1, ctx)
+}
+
+function seatCount(room: Room): number {
+  return room.seats.filter((s) => !s.left).length
+}
+
+// Countdown rule: runs while >= 2 seats are in the lobby and at least one is a connected human
+// (a game never starts with nobody watching). It is never restarted by later joins, and cancelled
+// when the conditions stop holding. Outside the lobby there is no countdown.
+export function lobbyCountdown(room: Room, ctx: Ctx): Room {
+  if (room.closed) return room
+  const allowed = room.phase === 'lobby' && seatCount(room) >= MIN_PLAYERS && room.seats.some(isConnectedHuman)
+  if (!allowed) return room.lobbyStartsAt === null ? room : { ...room, lobbyStartsAt: null }
+  return room.lobbyStartsAt === null ? { ...room, lobbyStartsAt: ctx.now + LOBBY_COUNTDOWN_MS } : room
+}
+
 // ---------- step ----------
 
 export function step(room: Room, action: Action, ctx: Ctx): Result {
+  const res = stepAction(room, action, ctx)
+  if (res.error !== undefined) return res
+  const next = res.room
+  // Only taking the last seat (join or addBot) starts a full room at once.
+  if ((action.type === 'join' || action.type === 'addBot') && !next.closed && next.phase === 'lobby'
+    && seatCount(next) >= MAX_PLAYERS) {
+    return { room: settle(startGame(next, ctx), ctx.now) }
+  }
+  return { room: lobbyCountdown(next, ctx) }
+}
+
+function stepAction(room: Room, action: Action, ctx: Ctx): Result {
   const now = ctx.now
   switch (action.type) {
     case 'join': {
@@ -270,13 +312,7 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
       if (room.seats.length < MIN_PLAYERS) return fail(room, 'At least 2 players are needed')
-      const fresh: Room = {
-        ...room,
-        modifiers: drawModifiers(ctx.rng),
-        seats: room.seats.map((s) => ({ ...s, total: 0 })),
-        history: [], winnerIds: [], finishedAt: null,
-      }
-      return { room: settle(openRound(fresh, 1, ctx), now) }
+      return { room: settle(startGame(room, ctx), now) }
     }
     case 'submitMove': {
       if (room.phase !== 'choosing') return fail(room, 'Not accepting moves right now')
@@ -302,7 +338,7 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
       const lobby: Room = {
         ...room,
         phase: 'lobby', round: 0, modifiers: [], moves: {}, botPlan: {},
-        endsAt: null, revealUntil: null, history: [], lastResult: null, winnerIds: [], finishedAt: null,
+        endsAt: null, revealUntil: null, history: [], lastResult: null, winnerIds: [], finishedAt: null, lobbyStartsAt: null,
         seats: room.seats
           .filter((s) => !s.left)
           .map((s) => ({ ...s, total: 0, disconnectedAt: s.disconnectedAt === null ? null : now })),
@@ -342,6 +378,11 @@ function tickOnce(room: Room, ctx: Ctx): Room | null {
     }
     if (room.seats.some(expired)) return recomputeHost({ ...room, seats: room.seats.filter((s) => !expired(s)) })
   }
+  // (d2) lobby countdown
+  if (room.phase === 'lobby' && room.lobbyStartsAt !== null && room.lobbyStartsAt <= now) {
+    const canStart = seatCount(room) >= MIN_PLAYERS && room.seats.some(isConnectedHuman)
+    return canStart ? startGame(room, ctx) : { ...room, lobbyStartsAt: null }
+  }
   // (e) cleanup
   if (room.cleanupAt !== null && room.cleanupAt <= now) return { ...room, closed: true }
   return null
@@ -354,9 +395,9 @@ function lobbyGraceEnd(seat: Seat): number | null {
 
 /** Applies every time event due at ctx.now, repeatedly, until none is. Returns the input if nothing was due. */
 export function tick(room: Room, ctx: Ctx): Room {
-  let current = room
+  let current = lobbyCountdown(room, ctx)
   for (let next = tickOnce(current, ctx); next !== null; next = tickOnce(current, ctx)) {
-    current = settle(next, ctx.now)
+    current = lobbyCountdown(settle(next, ctx.now), ctx)
   }
   return current
 }
@@ -375,6 +416,7 @@ export function nextDueAt(room: Room): number | null {
       const end = lobbyGraceEnd(seat)
       if (end !== null) times.push(end)
     }
+    if (room.lobbyStartsAt !== null) times.push(room.lobbyStartsAt)
   }
   if (room.cleanupAt !== null) times.push(room.cleanupAt)
   return times.length > 0 ? Math.min(...times) : null
@@ -391,6 +433,8 @@ export function viewFor(room: Room, playerId: string): GameView {
   const inRound = room.phase === 'choosing' || room.phase === 'reveal'
   return {
     roomCode: room.code,
+    roomName: room.name,
+    lobbyStartsAt: room.lobbyStartsAt,
     phase: room.phase,
     round: room.round,
     totalRounds: TOTAL_ROUNDS,
@@ -407,4 +451,12 @@ export function viewFor(room: Room, playerId: string): GameView {
     lastResult: room.lastResult,
     winnerIds: room.winnerIds,
   }
+}
+
+/** Listing entry for the open-room directory; null when the room cannot be joined. */
+export function roomSummary(room: Room): RoomSummary | null {
+  if (room.closed || room.phase !== 'lobby') return null
+  const players = seatCount(room)
+  if (players >= MAX_PLAYERS || !room.seats.some(isConnectedHuman)) return null
+  return { code: room.code, name: room.name, players, maxPlayers: MAX_PLAYERS }
 }
