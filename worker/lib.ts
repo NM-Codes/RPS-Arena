@@ -225,7 +225,7 @@ export function normalizeStoredRoom(stored: Room | null | undefined): Room | nul
 
 /** Stable key of a summary, to tell whether the Directory needs a new report. */
 export function summaryKey(summary: RoomSummary | null): string {
-  return summary === null ? 'null' : JSON.stringify([summary.code, summary.name, summary.players, summary.maxPlayers])
+  return summary === null ? 'null' : JSON.stringify([summary.code, summary.name, summary.players, summary.maxPlayers, summary.hostName, summary.startsAt])
 }
 
 /** The earlier of two optional epoch-ms times. */
@@ -243,6 +243,20 @@ export function isRoomSummary(value: unknown): value is RoomSummary {
     typeof v.code === 'string' && normalizeCode(v.code) === v.code &&
     typeof v.name === 'string' && v.name.length > 0 && v.name.length <= 100 &&
     Number.isInteger(v.players) && Number.isInteger(v.maxPlayers) &&
-    (v.players as number) >= 0 && (v.maxPlayers as number) > 0
+    (v.players as number) >= 0 && (v.maxPlayers as number) > 0 &&
+    // New fields are optional so a Room from an older deploy can still report.
+    (v.hostName === undefined || (typeof v.hostName === 'string' && v.hostName.length <= 100)) &&
+    (v.startsAt === undefined || v.startsAt === null || (typeof v.startsAt === 'number' && Number.isFinite(v.startsAt)))
   )
+}
+
+/** Columns added to the Directory `rooms` table after it first shipped, with their ALTER statements. */
+const ADDED_ROOM_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ['host_name', "ALTER TABLE rooms ADD COLUMN host_name TEXT NOT NULL DEFAULT ''"],
+  ['starts_at', 'ALTER TABLE rooms ADD COLUMN starts_at INTEGER'],
+]
+
+/** Given the column names of the existing `rooms` table, the ALTER statements still needed (none when current). */
+export function missingRoomColumnStatements(existingColumns: readonly string[]): string[] {
+  return ADDED_ROOM_COLUMNS.filter(([name]) => !existingColumns.includes(name)).map(([, sql]) => sql)
 }

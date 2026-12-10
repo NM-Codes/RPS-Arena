@@ -1,11 +1,11 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { DirectoryMessage } from '../src/shared/protocol'
 import type { RoomSummary } from '../src/types/game'
-import { acceptUpsert, checkCreateRate, type CreateCheck, DIRECTORY_MAX_ROWS, DIRECTORY_TTL_MS, isRoomSummary, isWebSocketUpgrade } from './lib'
+import { acceptUpsert, checkCreateRate, type CreateCheck, DIRECTORY_MAX_ROWS, DIRECTORY_TTL_MS, isRoomSummary, isWebSocketUpgrade, missingRoomColumnStatements } from './lib'
 
 const CLOSE_POLICY = 1008
 
-type Row = { code: string; name: string; players: number; max_players: number }
+type Row = { code: string; name: string; players: number; max_players: number; host_name: string; starts_at: number | null }
 
 /**
  * The list of joinable rooms (singleton: env.DIRECTORY.getByName('main')). Rooms report themselves
@@ -28,6 +28,9 @@ export class Directory extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       )
     `)
+    // Tables created by an older deploy lack the newer columns: add them once, keep the old rows.
+    const columns = ctx.storage.sql.exec<{ name: string }>('PRAGMA table_info(rooms)').toArray().map((c) => c.name)
+    for (const statement of missingRoomColumnStatements(columns)) ctx.storage.sql.exec(statement)
   }
 
   /** In-memory hits per IP for POST /api/create. Lost when the object is evicted: fine for a flood guard. */
@@ -42,29 +45,35 @@ export class Directory extends DurableObject<Env> {
   /** RPC: add or refresh a room. Broadcasts only when what clients see has changed. */
   async upsert(summary: RoomSummary): Promise<void> {
     if (!isRoomSummary(summary)) return
+    const hostName = summary.hostName ?? ''
+    const startsAt = summary.startsAt ?? null
     const now = Date.now()
     const sql = this.ctx.storage.sql
     // Write path: stale rows may go (and free their slots) here.
     const pruned = sql.exec('DELETE FROM rooms WHERE updated_at < ?', now - DIRECTORY_TTL_MS).rowsWritten > 0
     const count = sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM rooms').one().n
     const before = sql
-      .exec<Row>('SELECT code, name, players, max_players FROM rooms WHERE code = ?', summary.code)
+      .exec<Row>('SELECT code, name, players, max_players, host_name, starts_at FROM rooms WHERE code = ?', summary.code)
       .toArray()[0]
     if (!acceptUpsert(before !== undefined, count)) {
       if (pruned) this.broadcast()
       return // full: a new code is ignored (it appears once a slot frees up and the Room reports again)
     }
     sql.exec(
-      `INSERT INTO rooms (code, name, players, max_players, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO rooms (code, name, players, max_players, host_name, starts_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (code) DO UPDATE SET name = excluded.name, players = excluded.players,
-         max_players = excluded.max_players, updated_at = excluded.updated_at`,
-      summary.code, summary.name, summary.players, summary.maxPlayers, now, now,
+         max_players = excluded.max_players, host_name = excluded.host_name, starts_at = excluded.starts_at,
+         updated_at = excluded.updated_at`,
+      summary.code, summary.name, summary.players, summary.maxPlayers, hostName, startsAt, now, now,
     )
     const changed =
       before === undefined ||
       before.name !== summary.name ||
       before.players !== summary.players ||
-      before.max_players !== summary.maxPlayers
+      before.max_players !== summary.maxPlayers ||
+      before.host_name !== hostName ||
+      before.starts_at !== startsAt
     if (changed || pruned) this.broadcast()
     await this.scheduleAlarm()
   }
@@ -145,12 +154,12 @@ export class Directory extends DurableObject<Env> {
 function selectRooms(sql: SqlStorage): RoomSummary[] {
   return sql
     .exec<Row>(
-      'SELECT code, name, players, max_players FROM rooms WHERE updated_at >= ? ORDER BY created_at DESC, code ASC LIMIT ?',
+      'SELECT code, name, players, max_players, host_name, starts_at FROM rooms WHERE updated_at >= ? ORDER BY created_at DESC, code ASC LIMIT ?',
       Date.now() - DIRECTORY_TTL_MS,
       DIRECTORY_MAX_ROWS,
     )
     .toArray()
-    .map((r) => ({ code: r.code, name: r.name, players: r.players, maxPlayers: r.max_players }))
+    .map((r) => ({ code: r.code, name: r.name, players: r.players, maxPlayers: r.max_players, hostName: r.host_name, startsAt: r.starts_at }))
 }
 
 function send(ws: WebSocket, message: DirectoryMessage): void {

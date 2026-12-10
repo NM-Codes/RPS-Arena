@@ -1,20 +1,23 @@
 import { useCountdown } from '../../hooks/useNow'
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion'
-import { LOBBY_COUNTDOWN_MS, MIN_PLAYERS } from '../../shared/constants'
+import { LOBBY_COUNTDOWN_MS } from '../../shared/constants'
 import { countdownFraction, countdownLabel, shouldAnnounce } from './countdown'
+
+// Same height in both states, so nothing below jumps when the countdown appears.
+const BOX = 'flex min-h-[5.5rem] flex-col glass rounded-2xl px-5 py-3'
 
 type Props = {
   /** Local-clock time the game starts at, or null when no countdown runs. */
   startsAt: number | null
-  /** Players who have not left. */
-  seats: number
+  /** Status text shown while no countdown runs. */
+  idleLabel: string
 }
 
 /**
  * Auto-start countdown. The visible number ticks every second but is not live; a separate polite region
  * speaks only every 10 s and the last 5, so screen readers are not told every second.
  */
-export function LobbyCountdown({ startsAt, seats }: Props) {
+export function LobbyCountdown({ startsAt, idleLabel }: Props) {
   const seconds = useCountdown(startsAt)
   const reduceMotion = usePrefersReducedMotion()
 
@@ -30,17 +33,15 @@ export function LobbyCountdown({ startsAt, seats }: Props) {
 
   if (!running) {
     return (
-      <div className="glass rounded-lg px-4 py-3">
-        <p className="text-muted">
-          {seats < MIN_PLAYERS ? `Waiting for at least ${MIN_PLAYERS} players` : 'The countdown is about to start'}
-        </p>
+      <div className={`${BOX} justify-center`}>
+        <p className="text-xl font-semibold text-text">{idleLabel}</p>
         {live}
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-2 glass rounded-lg px-4 py-3">
+    <div className={`${BOX} justify-center gap-2`}>
       <p className={`font-mono text-xl font-bold tabular-nums ${urgent ? 'text-danger' : 'text-text'}`}>
         {countdownLabel(seconds)}
       </p>

@@ -51,4 +51,13 @@ export type GameState = {
 /** What the server sends; the client adds `connection` and `notice`. */
 export type GameView = Omit<GameState, 'connection' | 'notice'>
 
-export type RoomSummary = { code: string; name: string; players: number; maxPlayers: number }
+export type RoomSummary = {
+  code: string
+  name: string
+  players: number
+  maxPlayers: number
+  /** Name of the host seat ('' if none). */
+  hostName: string
+  /** End of the lobby countdown (server epoch ms); null while waiting for a 2nd player. */
+  startsAt: number | null
+}
