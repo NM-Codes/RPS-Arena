@@ -168,8 +168,8 @@ export function WelcomeScreen() {
 
           <div className="flex flex-col items-center gap-3">
             <motion.h1 className="flex flex-col items-center gap-1" {...rise(play, exiting, INTRO_DELAYS.heading)}>
-              <span className="pl-[0.14em] text-5xl leading-none font-black tracking-[0.14em] text-white sm:text-6xl">
-                RPS
+              <span className="max-w-[16ch] text-center text-4xl leading-tight font-black tracking-wide text-balance text-white sm:max-w-none sm:text-6xl">
+                Rock, Paper, Scissors
               </span>{' '}
               <span className="pl-[0.5em] text-sm font-semibold tracking-[0.5em] text-pop-text uppercase sm:text-base">
                 Arena
