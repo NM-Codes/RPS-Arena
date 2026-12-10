@@ -1,7 +1,14 @@
 // Worker entry. Only /api/* and /ws/* reach this code (assets.run_worker_first in wrangler.jsonc);
 // everything else is served from dist/ with the SPA fallback.
 import { generateCode } from '../src/shared/roomCode'
-import { isSameOrigin, isWebSocketUpgrade, MAX_CREATE_BODY_BYTES, parseCreateBody, parseRoute } from './lib'
+import {
+  CREATE_RETRY_AFTER_SECONDS,
+  createLimitKey,
+  createRateLimitedBody,
+  isSameOrigin, isWebSocketUpgrade,   MAX_CREATE_BODY_BYTES,
+  parseCreateBody,
+  parseRoute,
+} from './lib'
 
 export { Directory } from './directory'
 export { Room } from './room'
@@ -63,6 +70,19 @@ export default {
         // A browser always sends Origin on POST; refuse cross-site pages. Non-browser callers send none.
         const origin = request.headers.get('Origin')
         if (origin !== null && !isSameOrigin(origin, request.url)) return json({ error: 'Forbidden' }, 403)
+        // Per-IP limit before the body is read. Fail open: a limiter outage must not block creating rooms.
+        try {
+          const { success } = await env.CREATE_LIMITER.limit({
+            key: createLimitKey(request.headers.get('CF-Connecting-IP')),
+          })
+          if (!success) {
+            const limited = json(createRateLimitedBody(), 429)
+            limited.headers.set('Retry-After', String(CREATE_RETRY_AFTER_SECONDS))
+            return limited
+          }
+        } catch (error) {
+          console.warn('create rate limiter failed, allowing request', error)
+        }
         return createRoom(request, env)
       }
       case 'listRooms': {
