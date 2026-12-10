@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { leaveAndFocusHome } from '../../app/leave'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import { formatPoints } from '../../lib/format'
@@ -93,11 +94,17 @@ export function ResultsScreen() {
         </ol>
       </section>
 
-      {isHost(state) ? (
-        <Button onClick={() => client.playAgain()}>Play again</Button>
-      ) : (
-        <p className="glass rounded-lg px-4 py-3 text-muted">Waiting for the host to play again</p>
-      )}
+      <div className="flex flex-col gap-3">
+        {isHost(state) ? (
+          <Button onClick={() => client.playAgain()}>Play again</Button>
+        ) : (
+          <p className="glass rounded-lg px-4 py-3 text-muted">Waiting for the host to play again</p>
+        )}
+        {/* Everyone can leave: the room stays for the others, and the home screen lists open rooms. */}
+        <Button variant="ghost" onClick={() => leaveAndFocusHome(client)}>
+          Back to Lobby
+        </Button>
+      </div>
     </main>
   )
 }
