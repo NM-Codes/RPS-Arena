@@ -57,6 +57,7 @@ export type Action =
   | { type: 'join'; playerId: string; name: string }
   | { type: 'agentJoin'; playerId: string; name: string }
   | { type: 'agentSeen'; playerId: string }
+  | { type: 'agentReady'; playerId: string }
   | { type: 'reconnect'; playerId: string }
   | { type: 'disconnect'; playerId: string }
   | { type: 'leave'; playerId: string }
@@ -175,7 +176,7 @@ function openRound(room: Room, round: number, ctx: Ctx): Room {
   }
   return {
     ...room, phase: 'choosing', round, moves: {}, botPlan,
-    endsAt: ctx.now + ROUND_MS, revealUntil: null, lastResult: null,
+    endsAt: ctx.now + ROUND_MS, revealUntil: null, lastResult: null, ready: [],
   }
 }
 
@@ -219,7 +220,7 @@ function finish(room: Room, now: number): Room {
   const totals = Object.fromEntries(room.seats.map((s) => [s.id, s.total]))
   return {
     ...room, phase: 'finished', moves: {}, botPlan: {}, endsAt: null, revealUntil: null,
-    lastResult: null, winnerIds: getWinners(totals), finishedAt: now,
+    lastResult: null, ready: [], winnerIds: getWinners(totals), finishedAt: now,
   }
 }
 
@@ -253,12 +254,23 @@ export function lobbyCountdown(room: Room, ctx: Ctx): Room {
   return room.lobbyStartsAt === null ? { ...room, lobbyStartsAt: ctx.now + LOBBY_COUNTDOWN_MS } : room
 }
 
+// Early end of the reveal: with no present human, once every present agent is ready (and at least one
+// is present), the reveal ends at once. `ready` ids of agents that are no longer present are ignored.
+// advance leaves 'reveal' and clears `ready`, so applying this again is a no-op.
+export function earlyReveal(room: Room, ctx: Ctx): Room {
+  if (room.closed || room.phase !== 'reveal') return room
+  if (room.seats.some(isHuman)) return room
+  const agents = room.seats.filter((s) => s.isAgent && isPresent(s))
+  if (agents.length === 0 || !agents.every((s) => room.ready.includes(s.id))) return room
+  return settle(advance(room, ctx), ctx.now)
+}
+
 // ---------- step ----------
 
 export function step(room: Room, action: Action, ctx: Ctx): Result {
   const res = stepAction(room, action, ctx)
   if (res.error !== undefined) return res
-  const next = res.room
+  const next = earlyReveal(res.room, ctx)
   // Only taking the last seat (join or addBot) starts a full room at once.
   if ((action.type === 'join' || action.type === 'agentJoin' || action.type === 'addBot') && !next.closed && next.phase === 'lobby'
     && seatCount(next) >= MAX_PLAYERS) {
@@ -299,6 +311,14 @@ function stepAction(room: Room, action: Action, ctx: Ctx): Result {
       if (seat.connected && seat.lastSeenAt !== null && now - seat.lastSeenAt < AGENT_RENEW_MS) return { room }
       const renewed = updateSeat(room, seat.id, { lastSeenAt: now, connected: true, disconnectedAt: null })
       return { room: seat.connected ? renewed : settle(renewed, now) }
+    }
+    case 'agentReady': {
+      // Ready means "has called wait_for_next_round after locking". Silent no-op outside that window.
+      const seat = findSeat(room, action.playerId)
+      if (!seat || !seat.isAgent || !isPresent(seat)) return fail(room, 'Player not in the room')
+      const inWindow = room.phase === 'reveal' || (room.phase === 'choosing' && hasLocked(room, seat.id))
+      if (!inWindow || room.ready.includes(seat.id)) return { room }
+      return { room: { ...room, ready: [...room.ready, seat.id] } }
     }
     case 'reconnect': {
       // A seat that left a started game is gone for good.
@@ -437,9 +457,9 @@ function lobbyGraceEnd(seat: Seat): number | null {
 
 /** Applies every time event due at ctx.now, repeatedly, until none is. Returns the input if nothing was due. */
 export function tick(room: Room, ctx: Ctx): Room {
-  let current = lobbyCountdown(room, ctx)
+  let current = lobbyCountdown(earlyReveal(room, ctx), ctx)
   for (let next = tickOnce(current, ctx); next !== null; next = tickOnce(current, ctx)) {
-    current = lobbyCountdown(settle(next, ctx.now), ctx)
+    current = lobbyCountdown(earlyReveal(settle(next, ctx.now), ctx), ctx)
   }
   return current
 }
