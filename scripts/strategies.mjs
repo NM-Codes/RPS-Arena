@@ -57,9 +57,29 @@ function minorityChaser(view, rng) {
   return pick(rng, MOVES.filter((move) => best - value(move) < 1e-9))
 }
 
+/**
+ * Randomised minority-chaser: same expected value b / (n + 1) per move as above, but it plays each
+ * move with probability proportional to that value instead of always the best one. Several players
+ * on this strategy then spread out instead of herding onto the same move. Round 1 is random.
+ */
+function minorityMixer(view, rng) {
+  const last = view.history[view.history.length - 1]
+  if (!last) return pick(rng, MOVES)
+  const weights = MOVES.map((move) => last.counts[BEATS[move]] / (last.counts[move] + 1))
+  const sum = weights.reduce((a, b) => a + b, 0)
+  if (sum <= 0) return pick(rng, MOVES)
+  let r = rng() * sum
+  for (const [i, move] of MOVES.entries()) {
+    r -= weights[i]
+    if (r < 0) return move
+  }
+  return MOVES[MOVES.length - 1]
+}
+
 const STRATEGIES = {
   random: { label: 'random (baseline)', play: random },
   minority: { label: 'minority-chaser', play: minorityChaser },
+  mixed: { label: 'minority-chaser (randomised)', play: minorityMixer },
   modifier: { label: 'modifier-chaser', play: modifierChaser },
 }
 
@@ -98,7 +118,7 @@ function parseMix(text) {
 const HELP = `Usage: npm run strategies -- [--games N] [--mix a=3,b=3,c=3] [--seed N]
 
   --games N   number of full 10-round games (default 5000)
-  --mix       strategies and seats per game: minority, modifier, random (default minority=3,modifier=3,random=3)
+  --mix       strategies and seats per game: minority, mixed, modifier, random (default minority=3,modifier=3,random=3)
   --seed N    seed for a reproducible run (default 1)
 
 Every game runs on the real engine (src/shared/engine.ts). Ties share the win.`
@@ -174,7 +194,7 @@ function main() {
   const seats = mix.flatMap(({ key, count }) =>
     Array.from({ length: count }, (_, i) => ({
       id: `${key}-${i + 1}`,
-      name: `${key.slice(0, 3)}${i + 1}`, // minority/modifier/random differ in their first 3 letters
+      name: `${key.slice(0, 3)}${i + 1}`, // the first 3 letters of every strategy key are unique
       key,
       play: STRATEGIES[key].play,
     })),
