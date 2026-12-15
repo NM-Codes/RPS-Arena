@@ -111,11 +111,18 @@ async function call(tool, toolArgs, opts) {
 }
 
 let lastCreateAt = 0
-/** Spaces room creations (POST /api/create and join_game without a code share the per-IP limit). */
-async function spaceCreate() {
-  const gap = 800 - (Date.now() - lastCreateAt)
-  if (gap > 0) await sleep(gap)
-  lastCreateAt = Date.now()
+let createSlot = Promise.resolve()
+/**
+ * Spaces room creations (POST /api/create and join_game without a code share the per-IP limit).
+ * Each caller reserves its slot on a chain first, so concurrent scenarios never create at the same instant.
+ */
+function spaceCreate() {
+  createSlot = createSlot.then(async () => {
+    const gap = 800 - (Date.now() - lastCreateAt)
+    if (gap > 0) await sleep(gap)
+    lastCreateAt = Date.now()
+  })
+  return createSlot
 }
 
 const MOVES = ['rock', 'paper', 'scissors']
@@ -144,8 +151,15 @@ class Agent {
   }
 
   async join(code) {
-    if (code === undefined) await spaceCreate()
-    const r = await call('join_game', code === undefined ? { name: this.name } : { name: this.name, code })
+    let r
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (code === undefined) await spaceCreate()
+      r = await call('join_game', code === undefined ? { name: this.name } : { name: this.name, code })
+      // The per-IP limit has no Retry-After over MCP; its window is one minute, so wait it out once.
+      if (!(r.isError && r.text.startsWith('Too many requests') && attempt === 0)) break
+      console.log(`note join_game for ${this.name} was rate limited; waiting 61 s and retrying once`)
+      await sleep(61000)
+    }
     if (!r.isError) {
       this.joined = r.data
       this.seat = r.data.seat
@@ -540,19 +554,30 @@ async function waitAndLease() {
   const w = new Agent('Wes')
   const joinedAt = Date.now()
   t.check(!(await w.join()).isError, 'agent creates a room and sits alone in the lobby')
+  // Observer: GET /api/rooms. A lobby is listed only while it has a present player, so this lone room stays
+  // listed exactly while Wes's seat is connected. It is not Wes and renews nothing (a second seat would
+  // start the 30 s countdown and end the lobby wait). At 48 s Wes has made no call since wait 2 began
+  // at about 25 s; without renewal inside the waits his lease (from the join at 0 s) would have lapsed at 45 s.
+  const listedNow = async () => Boolean((await (await fetch(`${origin}/api/rooms`)).json()).rooms.find((r) => r.code === w.code && r.players === 1))
+  t.check(await until(listedNow), 'the lone lobby is listed (Wes is a present player)')
+  let observed = null
+  const observer = (async () => {
+    await sleep(Math.max(0, joinedAt + 48000 - Date.now()))
+    observed = { at: Date.now() - joinedAt, waiting: w.waits === 1 && w.waiting, listed: await listedNow() }
+  })()
   for (const n of [1, 2]) {
     const t1 = Date.now()
     const r = await w.wait()
     const took = Date.now() - t1
-    t.note(`wait ${n} returned after ${secs(took)} s`)
+    t.note(`wait ${n} returned after ${secs(took)} s${r.isError ? ` with error: ${r.text}` : ''}`)
     t.check(!r.isError && r.data.timedOut === true, `wait ${n} returns timedOut: true`)
     t.check(took >= 20000 && took <= 30000, `wait ${n} took ${secs(took)} s (expected about 25 s, 20-30 s)`)
     t.check(r.data?.phase === 'lobby' && r.data?.roomCode === w.code && r.data?.players.length === 1, `wait ${n} carries the current state (lobby, 1 seat)`)
   }
-  const s = await w.getState()
-  const me = s.data?.players.find((p) => p.name === 'Wes')
-  t.check(me?.connected === true, `still connected ${secs(Date.now() - joinedAt)} s after joining (lease 45 s renewed across waits)`)
-  t.check(Date.now() - joinedAt > 45000, 'that is longer than one 45 s lease')
+  await observer
+  t.note(`observer at ${secs(observed.at)} s: Wes inside wait 2 ${observed.waiting}, room listed ${observed.listed}`)
+  t.check(observed.waiting, 'the observation ran while Wes was blocked in wait 2 (no other call from him)')
+  t.check(observed.at > 46000 && observed.listed, `still present ${secs(observed.at)} s after joining, seen from GET /api/rooms (lease renewed by the waits)`)
   return t
 }
 
