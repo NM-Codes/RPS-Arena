@@ -11,6 +11,7 @@ export type PlayerView = {
   id: string
   name: string
   isBot: boolean
+  isAgent: boolean
   hasLocked: boolean
   total: number
   connected: boolean

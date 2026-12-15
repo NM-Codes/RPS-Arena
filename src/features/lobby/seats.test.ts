@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PlayerView } from '../../types/game'
-import { buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from './seats'
+import { aiMarker, buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from './seats'
 
-const p = (id: string): PlayerView => ({ id, name: id, isBot: false, hasLocked: false, total: 0, connected: true, left: false })
+const p = (id: string): PlayerView => ({ id, name: id, isBot: false, isAgent: false, hasLocked: false, total: 0, connected: true, left: false })
 
 describe('buildSeatSlots', () => {
   it('fills seats first and pads with open ones up to max', () => {
@@ -40,5 +40,15 @@ describe('text helpers', () => {
     expect(presenceText({ connected: true, left: false })).toBeNull()
     expect(presenceText({ connected: false, left: false })).toBe('Disconnected')
     expect(presenceText({ connected: false, left: true })).toBe('Left')
+  })
+})
+
+describe('aiMarker', () => {
+  it('has no marker for humans', () => {
+    expect(aiMarker(p('a'))).toBeNull()
+  })
+  it('names bots and AI agents differently', () => {
+    expect(aiMarker({ isBot: true, isAgent: false })).toEqual({ srText: ' bot' })
+    expect(aiMarker({ isBot: false, isAgent: true })).toEqual({ srText: ' agent' })
   })
 })

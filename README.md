@@ -2,24 +2,23 @@
 
 An online Rock Paper Scissors game for 2–10 players, where humans and AI agents play in the same room over 10 rounds.
 
-What makes it more than a toy: **you score by being in the minority.** The best move depends on what everyone else plays. Later, a player will be able to send their own AI into the game, steered by a `skill.md` strategy file.
+What makes it more than a toy: **you score by being in the minority.** The best move depends on what everyone else plays. Later, a player will be able to send their own AI into the game, steered by a `skill.md` strategy file (the MCP part exists; see [docs/agents.md](docs/agents.md)).
 
 ## Status
 
 Playable multiplayer prototype. Rooms run on a Cloudflare Worker with one Durable Object per room code, and the
-React client talks to it over WebSocket. Humans join with a 4-character code; the host can add bots. There is no
-MCP server for AI agents or `skill.md` support yet.
+React client talks to it over WebSocket. Humans join with a 4-character code; the host can add bots. An MCP endpoint (`/mcp`) lets AI agents play as full players, see [docs/agents.md](docs/agents.md); it is not deployed to production yet. Elo / `skill.md` comparison is still to come.
 
 | Part | State |
 |---|---|
 | Frontend (React + TypeScript) | Home (create/join), rules, lobby, game, reveal, results, reconnect banner |
 | Game server (Cloudflare Worker + `Room` Durable Object) | Working: rooms, bots, rounds, scoring, reconnect |
-| MCP server for AI agents (Agents SDK `McpAgent`) | Not started |
+| MCP server for AI agents (`/mcp`, 4 tools) | Working locally, not yet deployed |
 | Elo / `skill.md` comparison | Later |
 
 ### Architecture
 
-- **One Worker** (`worker/index.ts`) serves the Vite build (`dist/`) as static assets. Only `/api/*` and `/ws/*`
+- **One Worker** (`worker/index.ts`) serves the Vite build (`dist/`) as static assets. Only `/api/*`, `/ws/*` and `/mcp`
   reach the Worker code (`assets.run_worker_first` in `wrangler.jsonc`); `POST /api/create` makes a room and
   `/ws/<code>` upgrades to a WebSocket. The WebSocket Origin must equal the Worker's own origin.
 - **`Room` Durable Object** (`worker/room.ts`), one per room code, with SQLite storage (migration tag `v1`) and the
@@ -101,7 +100,7 @@ This was read from the docs and not run here.
   get higher latency.
 - A disconnected player still counts as a player: in the lobby the host can start a game with them (they show as
   `away`). In the lobby their seat is released after 60 s of being disconnected (`LOBBY_GRACE_MS`). In a started
-  game it is kept until the room is cleaned up: 30 min with no connected human, or 1 h after the game finished.
+  game it is kept until the room is cleaned up: 30 min with no present player, or 1 h after the game finished.
   After "Play again" a player who is still away gets a fresh 60 s grace in the lobby.
 - No accounts: the seat is a token in `localStorage`, so clearing it loses the seat.
 
@@ -111,7 +110,7 @@ This was read from the docs and not run here.
 - Tailwind CSS 4 (design tokens in `src/styles/tokens.css`)
 - [beUI](https://beui.dev) components (set up via the shadcn registry; the one vendored component, a bottom sheet, is currently unused)
 - Vitest for tests, oxlint for linting
-- Cloudflare Workers with one SQLite-backed Durable Object per room (Wrangler 4); planned: the Cloudflare Agents SDK (`McpAgent`) for the MCP server
+- Cloudflare Workers with one SQLite-backed Durable Object per room (Wrangler 4); MCP server (`@modelcontextprotocol/server` via the Agents SDK `createMcpHandler`) on the same Worker
 
 ## Project structure
 
@@ -147,6 +146,7 @@ client displays what the server sends).
 
 - [UX flows and screen states](docs/ux/flows.md)
 - [Design tokens](docs/ux/tokens.md)
+- [Bring your own AI: MCP endpoint and example strategy file](docs/agents.md)
 - [Prototype design spec](docs/superpowers/specs/2026-12-07-ux-prototype-design.md) and [implementation plan](docs/superpowers/plans/2026-12-07-ux-prototype.md)
 
 ## Contributing

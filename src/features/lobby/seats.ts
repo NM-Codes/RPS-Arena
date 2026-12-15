@@ -36,6 +36,13 @@ export function idleStatus(seats: number, host: boolean): string {
   return host ? 'Ready when you are' : 'Waiting for the host to start'
 }
 
+/** Seat kind for the "AI" tag: the visible text is "AI", the hidden suffix says which kind (null for humans). */
+export function aiMarker(p: Pick<PlayerView, 'isBot' | 'isAgent'>): { srText: string } | null {
+  if (p.isAgent) return { srText: ' agent' }
+  if (p.isBot) return { srText: ' bot' }
+  return null
+}
+
 export function presenceText(p: Pick<PlayerView, 'connected' | 'left'>): string | null {
   const label = presenceLabel(p)
   if (label === 'left') return 'Left'

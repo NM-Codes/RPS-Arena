@@ -8,6 +8,7 @@
     "dev:server": "wrangler dev",
     "smoke": "node scripts/smoke.mjs",
     "scenarios": "node scripts/scenarios.mjs",
+    "agents": "node scripts/agents.mjs",
     "build": "npm run types && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
@@ -17,13 +18,16 @@
     "deploy:preview": "npm run build && wrangler versions upload"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "@tailwindcss/vite": "^4.3.5",
+    "agents": "^0.36.2",
     "clsx": "^2.1.1",
     "motion": "^15.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

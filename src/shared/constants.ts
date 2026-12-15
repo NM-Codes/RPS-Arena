@@ -11,3 +11,6 @@ export const BOT_NAMES = ['Botty', 'Robo', 'Clank', 'Pixel', 'Gizmo', 'Turbo', '
 export const NAME_MAX = 20
 export const LOBBY_COUNTDOWN_MS = 30000
 export const ROOM_NAME_MAX = 30
+export const AGENT_LEASE_MS = 45000
+export const AGENT_RENEW_MS = 10000
+export const AGENT_WAIT_MS = 25000
