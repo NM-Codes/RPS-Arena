@@ -1,6 +1,6 @@
 // Pure helpers for the Worker entry and the Room Durable Object.
 // No Cloudflare imports, so they run under plain Vitest.
-import type { Action, Room } from '../src/shared/engine'
+import type { Action, Room, Seat } from '../src/shared/engine'
 import type { ClientMessage } from '../src/shared/protocol'
 import { normalizeCode } from '../src/shared/roomCode'
 import { defaultRoomName, validateName, validateRoomName } from '../src/shared/validation'
@@ -71,6 +71,7 @@ export const LEGACY_ROOM_NAME = 'Room'
 export type Route =
   | { kind: 'create' }
   | { kind: 'listRooms' }
+  | { kind: 'mcp' }
   | { kind: 'roomsWs' }
   | { kind: 'ws'; code: string }
   | { kind: 'methodNotAllowed' }
@@ -81,6 +82,7 @@ export function parseRoute(method: string, pathname: string): Route {
   if (pathname === '/api/create') {
     return method === 'POST' ? { kind: 'create' } : { kind: 'methodNotAllowed' }
   }
+  if (pathname === '/mcp') return { kind: 'mcp' }
   if (pathname === '/api/rooms') {
     return method === 'GET' ? { kind: 'listRooms' } : { kind: 'methodNotAllowed' }
   }
@@ -163,10 +165,10 @@ export function safeEqual(a: string, b: string): boolean {
   return diff === 0
 }
 
-/** Human seats the engine thinks are connected but no live socket is attached to. */
+/** Human seats the engine thinks are connected but no live socket is attached to (agent seats have none by design). */
 export function ghostSeatIds(room: Room, attachedIds: ReadonlySet<string>): string[] {
   return room.seats
-    .filter((s) => !s.isBot && !s.left && s.connected && !attachedIds.has(s.id))
+    .filter((s) => !s.isBot && !s.isAgent && !s.left && s.connected && !attachedIds.has(s.id))
     .map((s) => s.id)
 }
 
@@ -211,7 +213,8 @@ export function acceptUpsert(exists: boolean, rowCount: number): boolean {
 
 /**
  * Fills fields added after a room was stored, so rooms saved by an older deploy keep loading:
- * a missing name becomes LEGACY_ROOM_NAME, a missing lobbyStartsAt becomes null.
+ * a missing name becomes LEGACY_ROOM_NAME, a missing lobbyStartsAt becomes null, a missing
+ * ready list becomes [], and seats without isAgent/lastSeenAt become human seats (false / null).
  */
 export function normalizeStoredRoom(stored: Room | null | undefined): Room | null {
   if (stored === null || stored === undefined) return null
@@ -220,6 +223,11 @@ export function normalizeStoredRoom(stored: Room | null | undefined): Room | nul
     ...stored,
     name: typeof raw.name === 'string' && raw.name !== '' ? raw.name : LEGACY_ROOM_NAME,
     lobbyStartsAt: typeof raw.lobbyStartsAt === 'number' ? raw.lobbyStartsAt : null,
+    ready: Array.isArray(raw.ready) ? raw.ready : [],
+    seats: stored.seats.map((seat) => {
+      const s = seat as Partial<Seat> & Omit<Seat, 'isAgent' | 'lastSeenAt'>
+      return { ...seat, isAgent: typeof s.isAgent === 'boolean' ? s.isAgent : false, lastSeenAt: typeof s.lastSeenAt === 'number' ? s.lastSeenAt : null }
+    }),
   }
 }
 

@@ -26,6 +26,9 @@ describe('parseRoute', () => {
     expect(parseRoute('POST', '/ws/ABCD')).toEqual({ kind: 'methodNotAllowed' })
   })
   it('routes GET /api/rooms and GET /ws/rooms', () => {
+    expect(parseRoute('POST', '/mcp')).toEqual({ kind: 'mcp' })
+    expect(parseRoute('GET', '/mcp')).toEqual({ kind: 'mcp' })
+    expect(parseRoute('POST', '/mcp/')).toEqual({ kind: 'notFound' })
     expect(parseRoute('GET', '/api/rooms')).toEqual({ kind: 'listRooms' })
     expect(parseRoute('GET', '/ws/rooms')).toEqual({ kind: 'roomsWs' })
   })
@@ -139,6 +142,13 @@ describe('ghostSeatIds', () => {
     expect(ghostSeatIds(lobbyWith('Ann', 'Ben'), new Set(['p2']))).toEqual(['p1'])
     expect(ghostSeatIds(lobbyWith('Ann', 'Ben'), new Set())).toEqual(['p1', 'p2'])
   })
+  it('ignores agent seats (they have no socket by design)', () => {
+    let room = lobbyWith('Ann', 'Ben')
+    room = step(room, { type: 'agentJoin', playerId: 'a1', name: 'Claude' }, ctx).room
+    expect(room.seats.find((s) => s.id === 'a1')?.connected).toBe(true)
+    expect(ghostSeatIds(room, new Set(['p1', 'p2']))).toEqual([])
+    expect(ghostSeatIds(room, new Set())).toEqual(['p1', 'p2'])
+  })
   it('skips seats already disconnected', () => {
     const room = step(lobbyWith('Ann', 'Ben'), { type: 'disconnect', playerId: 'p2' }, ctx).room
     expect(ghostSeatIds(room, new Set(['p1']))).toEqual([])
@@ -224,6 +234,18 @@ describe('normalizeStoredRoom', () => {
     expect(room?.name).toBe(LEGACY_ROOM_NAME)
     expect(room?.lobbyStartsAt).toBeNull()
     expect(room?.code).toBe('ABCD')
+  })
+  it('adds defaults to an old room and keeps a new one unchanged', () => {
+    let current = newRoom('ABCD', ctx, 'Fun')
+    current = step(current, { type: 'join', playerId: 'p1', name: 'Ann' }, ctx).room
+    current = step(current, { type: 'agentJoin', playerId: 'a1', name: 'Claude' }, ctx).room
+    current = { ...current, ready: ['a1'] }
+    expect(normalizeStoredRoom(current)).toEqual(current)
+    const { ready: _ready, ...noReady } = current
+    const oldSeats = current.seats.map(({ isAgent: _a, lastSeenAt: _l, ...seat }) => seat)
+    const old = normalizeStoredRoom({ ...noReady, seats: oldSeats } as unknown as Room)
+    expect(old?.ready).toEqual([])
+    expect(old?.seats.map((s) => [s.isAgent, s.lastSeenAt])).toEqual([[false, null], [false, null]])
   })
   it('keeps the stored values of a current room', () => {
     const room = { ...newRoom('ABCD', ctx, 'Fun'), lobbyStartsAt: 5000 }
