@@ -257,6 +257,7 @@ export function lobbyCountdown(room: Room, ctx: Ctx): Room {
 // Early end of the reveal: with no present human, once every present agent is ready (and at least one
 // is present), the reveal ends at once. `ready` ids of agents that are no longer present are ignored.
 // advance leaves 'reveal' and clears `ready`, so applying this again is a no-op.
+// step runs it before lobbyCountdown only for readability: the two phases never overlap.
 export function earlyReveal(room: Room, ctx: Ctx): Room {
   if (room.closed || room.phase !== 'reveal') return room
   if (room.seats.some(isHuman)) return room

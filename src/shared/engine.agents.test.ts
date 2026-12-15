@@ -182,21 +182,21 @@ describe('engine agent seats', () => {
   describe('early end of reveal', () => {
     // Lobby filled at t=0, agents renewed just before the countdown ends, game starts at T0.
     const T0 = LOBBY_COUNTDOWN_MS
-    const started = (extra: 'human' | 'bot' | null = null): Room => {
+    const started = (extra: 'human' | 'bot' | null = null, renewIds: string[] = ['a1', 'a2']): Room => {
       let room = run(empty(), { type: 'agentJoin', playerId: 'a1', name: 'Agent1' }, 0)
       room = run(room, { type: 'agentJoin', playerId: 'a2', name: 'Agent2' }, 0)
       if (extra === 'human') room = run(room, { type: 'join', playerId: 'p1', name: 'Ann' }, 0)
       if (extra === 'bot') {
         room = { ...room, seats: [...room.seats, { ...room.seats[0], id: 'bot-1', name: 'Botty', isBot: true, isAgent: false, lastSeenAt: null }] }
       }
-      for (const id of ['a1', 'a2']) room = run(room, { type: 'agentSeen', playerId: id }, T0 - 1000)
+      for (const id of renewIds) room = run(room, { type: 'agentSeen', playerId: id }, T0 - 1000)
       const game = tick(room, ctx(T0))
       expect(game.phase).toBe('choosing')
       return game
     }
     // Everyone who can lock locks at T0 + 100; returns the revealed room.
-    const revealed = (extra: 'human' | 'bot' | null = null): Room => {
-      let room = started(extra)
+    const revealed = (extra: 'human' | 'bot' | null = null, renewIds?: string[]): Room => {
+      let room = started(extra, renewIds)
       for (const s of room.seats.filter((x) => !x.isBot)) room = run(room, { type: 'submitMove', by: s.id, move: 'rock' }, T0 + 100)
       room = tick(room, ctx(T0 + 14000))
       expect(room.phase).toBe('reveal')
@@ -273,23 +273,24 @@ describe('engine agent seats', () => {
       expect(room).toMatchObject({ phase: 'choosing', round: 2 })
     })
 
+    // Unrenewed agents were last seen at 0, so they lapse at AGENT_LEASE_MS (45000), inside the
+    // reveal that started at T0 + 100 and runs until T0 + 100 + REVEAL_MS (60100).
     it('a lapsed agent does not block: if the only unready agent lapses, the reveal ends', () => {
-      let room = revealed()
-      const lastSeen = room.seats.find((s) => s.id === 'a2')?.lastSeenAt ?? 0
-      room = run(room, { type: 'agentSeen', playerId: 'a1' }, lastSeen + 40000)
-      room = run(room, { type: 'agentReady', playerId: 'a1' }, lastSeen + 40001)
+      let room = revealed(null, ['a1'])
+      room = run(room, { type: 'agentReady', playerId: 'a1' }, T1)
       expect(room.phase).toBe('reveal')
-      room = tick(room, ctx(lastSeen + AGENT_LEASE_MS))
-      expect(room).toMatchObject({ phase: 'choosing', round: 2 })
+      expect(AGENT_LEASE_MS).toBeLessThan(room.revealUntil ?? 0)
+      expect(tick(room, ctx(AGENT_LEASE_MS - 1))).toMatchObject({ phase: 'reveal', round: 1 })
+      expect(tick(room, ctx(AGENT_LEASE_MS))).toMatchObject({ phase: 'choosing', round: 2 })
     })
 
     it('a lapsed agent never counts as ready and no present agent means no early end', () => {
-      let room = revealed()
+      let room = revealed(null, [])
       room = run(room, { type: 'agentReady', playerId: 'a1' }, T1)
-      room = tick(room, ctx(T0 + AGENT_LEASE_MS + 1))
-      // a1 and a2 both lapsed here: nobody present, so the reveal waits for its timer
+      room = tick(room, ctx(AGENT_LEASE_MS))
+      // a1 (ready) and a2 both lapsed inside the reveal: nobody present, so the reveal waits for its timer
       expect(room.seats.every((s) => !s.connected)).toBe(true)
-      expect(room.phase).toBe('reveal')
+      expect(room).toMatchObject({ phase: 'reveal', round: 1 })
     })
 
     it('ready is cleared when the next round opens', () => {
