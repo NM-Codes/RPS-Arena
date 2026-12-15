@@ -26,6 +26,9 @@ describe('parseRoute', () => {
     expect(parseRoute('POST', '/ws/ABCD')).toEqual({ kind: 'methodNotAllowed' })
   })
   it('routes GET /api/rooms and GET /ws/rooms', () => {
+    expect(parseRoute('POST', '/mcp')).toEqual({ kind: 'mcp' })
+    expect(parseRoute('GET', '/mcp')).toEqual({ kind: 'mcp' })
+    expect(parseRoute('POST', '/mcp/')).toEqual({ kind: 'notFound' })
     expect(parseRoute('GET', '/api/rooms')).toEqual({ kind: 'listRooms' })
     expect(parseRoute('GET', '/ws/rooms')).toEqual({ kind: 'roomsWs' })
   })

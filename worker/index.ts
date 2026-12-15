@@ -1,9 +1,9 @@
 // Worker entry. Only /api/* and /ws/* reach this code (assets.run_worker_first in wrangler.jsonc);
 // everything else is served from dist/ with the SPA fallback.
-import { McpServer } from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'agents/mcp/server'
-import { z } from 'zod'
 import { generateCode } from '../src/shared/roomCode'
+import type { AgentDeps } from './agentTools'
+import { createAgentServer } from './mcp'
 import {
   createLimitKey,
   createRateLimitedBody,
@@ -17,26 +17,48 @@ export { Room } from './room'
 
 const CREATE_ATTEMPTS = 5
 
-// Throwaway spike server: later tasks replace it with the real agent tools.
-function createMcpServer(): McpServer {
-  const server = new McpServer({ name: 'rps-arena', version: '0.0.0' })
-  server.registerTool(
-    'hello',
-    { description: 'Return a greeting', inputSchema: z.object({ name: z.string().optional() }) },
-    async ({ name }) => ({ content: [{ type: 'text', text: `Hello, ${name ?? 'World'}!` }] }),
-  )
-  return server
-}
-
 // No CORS (MCP clients are not browsers). Host and Origin hostnames are limited to this app's host and
 // localhost; the exact-origin check in fetch() below is stricter still for browser requests.
 const MCP_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]', 'rps-arena.enem-dev.workers.dev']
-const handleMcp = createMcpHandler(createMcpServer, {
+const MCP_OPTIONS = {
   route: '/mcp',
-  corsOptions: false,
+  corsOptions: false as const,
   allowedHostnames: MCP_HOSTNAMES,
   allowedOriginHostnames: MCP_HOSTNAMES,
-})
+}
+
+/**
+ * Creates a room under a free code (shared by POST /api/create and the MCP join_game tool).
+ * Null when every attempt hit an existing room.
+ */
+async function createRoomWithFreeCode(env: Env, roomName: string): Promise<string | null> {
+  for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
+    const code = generateCode(Math.random)
+    if (await env.ROOM.getByName(code).init(code, roomName)) return code
+  }
+  return null
+}
+
+/** Per-IP limit shared through the Directory. Fails open: a Directory outage must not block agents. */
+async function allowedByLimiter(env: Env, key: string): Promise<boolean> {
+  try {
+    return (await env.DIRECTORY.getByName('main').checkCreate(key)).allowed
+  } catch (error) {
+    console.warn('mcp rate limiter failed, allowing request', error)
+    return true
+  }
+}
+
+function agentDeps(env: Env, request: Request): AgentDeps {
+  const ip = request.headers.get('CF-Connecting-IP')
+  return {
+    createRoom: (name) => createRoomWithFreeCode(env, name),
+    room: (code) => env.ROOM.getByName(code),
+    // Creating shares the counter of POST /api/create; joining by code has its own key.
+    allowCreate: () => allowedByLimiter(env, createLimitKey(ip)),
+    allowJoin: () => allowedByLimiter(env, `mcp-join:${createLimitKey(ip)}`),
+  }
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -77,24 +99,22 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
   if (text === null) return json({ error: 'Request body too large' }, 413)
   const body = parseCreateBody(text)
   if (!body.ok) return json({ error: body.error }, 400)
-  for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
-    const code = generateCode(Math.random)
-    if (await env.ROOM.getByName(code).init(code, body.roomName)) return json({ code })
-  }
-  return json({ error: 'No free room code, try again' }, 503)
+  const code = await createRoomWithFreeCode(env, body.roomName)
+  return code === null ? json({ error: 'No free room code, try again' }, 503) : json({ code })
 }
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
-    if (url.pathname === '/mcp') {
-      // MCP clients send no Origin; a request that carries one (a browser) must be our own origin.
-      const origin = request.headers.get('Origin')
-      if (origin !== null && !isSameOrigin(origin, request.url)) return json({ error: 'Forbidden' }, 403)
-      return handleMcp(request, env, ctx)
-    }
     const route = parseRoute(request.method, url.pathname)
     switch (route.kind) {
+      case 'mcp': {
+        // MCP clients send no Origin; a request that carries one (a browser) must be our own origin.
+        const origin = request.headers.get('Origin')
+        if (origin !== null && !isSameOrigin(origin, request.url)) return json({ error: 'Forbidden' }, 403)
+        // Stateless: one server per request, its deps bound to this request's env and client IP.
+        return createMcpHandler(() => createAgentServer(agentDeps(env, request)), MCP_OPTIONS)(request, env, ctx)
+      }
       case 'create': {
         // A browser always sends Origin on POST; refuse cross-site pages. Non-browser callers send none.
         const origin = request.headers.get('Origin')

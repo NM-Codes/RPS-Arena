@@ -71,6 +71,7 @@ export const LEGACY_ROOM_NAME = 'Room'
 export type Route =
   | { kind: 'create' }
   | { kind: 'listRooms' }
+  | { kind: 'mcp' }
   | { kind: 'roomsWs' }
   | { kind: 'ws'; code: string }
   | { kind: 'methodNotAllowed' }
@@ -81,6 +82,7 @@ export function parseRoute(method: string, pathname: string): Route {
   if (pathname === '/api/create') {
     return method === 'POST' ? { kind: 'create' } : { kind: 'methodNotAllowed' }
   }
+  if (pathname === '/mcp') return { kind: 'mcp' }
   if (pathname === '/api/rooms') {
     return method === 'GET' ? { kind: 'listRooms' } : { kind: 'methodNotAllowed' }
   }
