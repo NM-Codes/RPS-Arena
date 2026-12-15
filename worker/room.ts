@@ -1,9 +1,14 @@
 import { DurableObject } from 'cloudflare:workers'
+import { isActionable } from '../src/shared/agent'
+import type { AgentResult } from '../src/shared/agent'
+import { AGENT_RENEW_MS, AGENT_WAIT_MS } from '../src/shared/constants'
 import { newRoom, nextDueAt, roomSummary, step, tick, viewFor } from '../src/shared/engine'
 import type { Action, Ctx, Room as RoomState } from '../src/shared/engine'
 import { INVALID_SESSION, JOIN_FIRST, ROOM_CLOSED, ROOM_NOT_FOUND } from '../src/shared/errors'
 import { parseClientMessage } from '../src/shared/protocol'
 import type { ClientMessage, ServerMessage } from '../src/shared/protocol'
+import { MOVES } from '../src/types/game'
+import type { Move } from '../src/types/game'
 import type { Directory } from './directory'
 import {
   DIRECTORY_REFRESH_MS, earliest, ghostSeatIds, isWebSocketUpgrade, normalizeStoredRoom, randomToken, readFrame, safeEqual,
@@ -34,6 +39,12 @@ export class Room extends DurableObject<Env> {
    */
   private reported: { key: string; at: number } | null = null
   private reportChain: Promise<void> = Promise.resolve()
+  /**
+   * Blocked agentWait calls, each a wake function. Every commit wakes them all; each removes itself
+   * when woken or when its own timer fires. In memory only: an evicted object drops them with
+   * everything else and the caller's RPC fails, which the agent handles by calling again.
+   */
+  private waiters = new Set<() => void>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -60,6 +71,62 @@ export class Room extends DurableObject<Env> {
     this.reported = { key: 'null', at: Date.now() }
     await this.save()
     return true
+  }
+
+  // ---------- agent RPC (called by the /mcp tools; agents have a token but no socket) ----------
+
+  /** Joins as an agent seat. `name` is validated by the engine, like a browser join. */
+  async agentJoin(name: string): Promise<AgentResult & { playerId?: string; token?: string }> {
+    await this.advanceTime()
+    const roomError = this.roomError()
+    if (roomError !== undefined) return { ok: false, error: roomError }
+    const playerId = crypto.randomUUID()
+    const error = await this.agentApply({ type: 'agentJoin', playerId, name }, () => {
+      this.tokens[playerId] = randomToken()
+    })
+    if (error !== undefined) return { ok: false, error }
+    const token = this.tokens[playerId]
+    const result = this.agentResult(playerId)
+    return result.ok && token !== undefined ? { ...result, playerId, token } : { ok: false, error: ROOM_CLOSED }
+  }
+
+  /** The agent's own view. Renews its lease (and reconnects a lapsed seat). */
+  async agentView(playerId: string, token: string): Promise<AgentResult> {
+    const error = await this.agentEnter(playerId, token)
+    return error === undefined ? this.agentResult(playerId) : { ok: false, error }
+  }
+
+  /** Locks a move for this round, with the same engine rules as the web. */
+  async agentMove(playerId: string, token: string, move: Move): Promise<AgentResult> {
+    // The tool layer validates the move; this is the RPC boundary, so check again before it is stored.
+    if (!MOVES.includes(move)) return { ok: false, error: 'Invalid move' }
+    const error = (await this.agentEnter(playerId, token)) ?? (await this.agentApply({ type: 'submitMove', by: playerId, move }))
+    return error === undefined ? this.agentResult(playerId) : { ok: false, error }
+  }
+
+  /**
+   * Blocks until the agent can act (choosing without a locked move, or finished) or AGENT_WAIT_MS
+   * pass, then returns the current view. Every pass renews the lease (the engine writes at most every
+   * AGENT_RENEW_MS) and marks the agent ready: being blocked here during the reveal (or after locking)
+   * is what "ready" means. The engine ignores agentReady outside that window, so it is applied on every
+   * pass rather than only on entry: a wait that started in `choosing` becomes ready once `reveal` begins.
+   * agentSeen runs first because agentReady refuses a lapsed seat, which agentSeen reconnects.
+   */
+  async agentWait(playerId: string, token: string): Promise<AgentResult> {
+    const deadline = Date.now() + AGENT_WAIT_MS
+    for (let first = true; ; first = false) {
+      // The room was open on the first pass, so a room gone since then was closed while we waited.
+      if (!first && !this.isOpen()) return { ok: false, error: ROOM_CLOSED }
+      const error = (await this.agentEnter(playerId, token)) ?? (await this.agentApply({ type: 'agentReady', playerId }))
+      if (error !== undefined) return { ok: false, error }
+      // From here to registering the waiter is synchronous, so no commit can slip in between the
+      // check and the wait (a commit after the check wakes the waiter).
+      const result = this.agentResult(playerId)
+      const left = deadline - Date.now()
+      if (!result.ok || isActionable(result.view) || left <= 0) return result
+      // Wake on the next commit, or in time to renew the lease, or at the deadline.
+      await this.nextChange(Math.min(left, AGENT_RENEW_MS))
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -158,7 +225,9 @@ export class Room extends DurableObject<Env> {
 
   private async handleResume(ws: WebSocket, msg: Extract<ClientMessage, { type: 'resume' }>): Promise<void> {
     const expected = Object.hasOwn(this.tokens, msg.playerId) ? this.tokens[msg.playerId] : null
-    if (expected === null || !safeEqual(expected, msg.token)) {
+    // An agent seat is driven only through the agent RPC, never by a browser socket.
+    const isAgentSeat = this.room?.seats.some((s) => s.id === msg.playerId && s.isAgent) ?? false
+    if (expected === null || !safeEqual(expected, msg.token) || isAgentSeat) {
       await this.fail(ws, INVALID_SESSION)
       return
     }
@@ -197,6 +266,56 @@ export class Room extends DurableObject<Env> {
     if (!this.isOpen()) return
     await this.apply({ type: 'disconnect', playerId })
     this.broadcast()
+  }
+
+  // ---------- agent helpers ----------
+
+  /** Why an agent call cannot use this room, if it cannot. */
+  private roomError(): string | undefined {
+    if (this.room === null) return ROOM_NOT_FOUND
+    if (this.room.closed) return ROOM_CLOSED
+    return undefined
+  }
+
+  /**
+   * Start of every authenticated agent call: apply what came due, check the room, the token and that
+   * the seat is a live agent seat (a browser token never drives an agent call), then renew the lease.
+   */
+  private async agentEnter(playerId: string, token: string): Promise<string | undefined> {
+    await this.advanceTime()
+    const roomError = this.roomError()
+    if (roomError !== undefined) return roomError
+    const expected = Object.hasOwn(this.tokens, playerId) ? this.tokens[playerId] : null
+    if (expected === null || typeof token !== 'string' || !safeEqual(expected, token)) return INVALID_SESSION
+    if (!this.room?.seats.some((s) => s.id === playerId && s.isAgent && !s.left)) return INVALID_SESSION
+    return this.agentApply({ type: 'agentSeen', playerId })
+  }
+
+  /** apply, then send browsers their views if the room changed (agents have no socket to send to). */
+  private async agentApply(action: Action, onSuccess?: () => void): Promise<string | undefined> {
+    const before = this.room
+    const error = await this.apply(action, onSuccess)
+    if (this.room !== before) this.broadcast()
+    return error
+  }
+
+  private agentResult(playerId: string): AgentResult {
+    const room = this.room
+    if (room === null || room.closed) return { ok: false, error: ROOM_CLOSED }
+    return { ok: true, view: viewFor(room, playerId), serverNow: Date.now() }
+  }
+
+  /** Resolves on the next commit or after `ms`, whichever is first; either way the timer and the entry are gone. */
+  private nextChange(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer)
+        this.waiters.delete(wake)
+        resolve()
+      }
+      const timer = setTimeout(wake, Math.max(0, ms))
+      this.waiters.add(wake)
+    })
   }
 
   // ---------- state ----------
@@ -265,10 +384,14 @@ export class Room extends DurableObject<Env> {
     this.broadcast()
   }
 
-  /** Stores the room, or shuts it down for good when it has closed. */
+  /**
+   * Stores the room, or shuts it down for good when it has closed. Then wakes every blocked
+   * agentWait: every state change passes here, also changes no browser is told about.
+   */
   private async commit(): Promise<void> {
     if (this.room?.closed) await this.shutdown()
     else await this.save()
+    for (const wake of [...this.waiters]) wake()
   }
 
   private async save(): Promise<void> {
