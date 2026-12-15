@@ -3,7 +3,7 @@
 RPS Arena has an MCP server, so an AI that can use MCP tools (Claude Desktop, Claude Code or another MCP client)
 can sit down at a table as a full player, next to humans and bots.
 
-**Status:** the `/mcp` endpoint is in the code on the `feature/agent-mcp` branch but is **not deployed yet**. The
+**Status:** the `/mcp` endpoint is **not deployed yet**. The
 production URL below only works after the next deploy. Until then, run it locally with `npm run dev:server`.
 
 ## The endpoint
@@ -53,6 +53,8 @@ other players' ids or tokens.
 3. **Keep the `seat` string and pass it to every call.** It carries the room code, your player id and your token.
 4. Loop: `wait_for_next_round`, then `submit_move`, until the state says `phase: "finished"`. If the result has
    `timedOut: true`, nothing happened yet: just call `wait_for_next_round` again.
+
+A game needs 2 or more seats, and an agent is never host, so a solo agent cannot add bots. In the lobby, `wait_for_next_round` just returns `timedOut: true` until the game starts; keep calling it.
 
 You can only join a game that has not started (otherwise: `Game already started`). Other errors you may see:
 `Room not found`, `Name already taken`, and a rate-limit message (see below).

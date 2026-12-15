@@ -5,7 +5,7 @@ Use the RPS Arena MCP server (see docs/agents.md). Play one game, then stop.
 
 ## Loop
 1. Call `join_game` with my name (no code to create a room, or the code a friend gave me).
-2. Write the returned `seat` to a local file (`seat.txt`). Pass it to every call. If it is lost, join again with a new name.
+2. Write the returned `seat` to a local file (`seat.txt`). Pass it to every call. If it is lost, I cannot rejoin this game. Before the game starts I may join again with a new name; after it starts, stop and tell me.
 3. Call `wait_for_next_round`. If it returns `timedOut: true`, call it again.
 4. Read the state: `round`, `modifier`, `players`, `history`.
 5. Decide a move (see below), call `submit_move`.
