@@ -89,7 +89,7 @@ function view(overrides: Partial<GameView> = {}): GameView {
     endsAt: null,
     roomName: 'Ann\'s room',
     lobbyStartsAt: null,
-    players: [{ id: 'p1', name: 'Ann', isBot: false, hasLocked: false, total: 0, connected: true, left: false }],
+    players: [{ id: 'p1', name: 'Ann', isBot: false, isAgent: false, hasLocked: false, total: 0, connected: true, left: false }],
     youId: 'p1',
     hostId: 'p1',
     myMove: null,

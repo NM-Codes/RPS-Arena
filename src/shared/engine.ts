@@ -13,11 +13,14 @@ export type Seat = {
   id: string
   name: string
   isBot: boolean
+  isAgent: boolean // an AI agent seat driven through /mcp; connected is kept by a lease
   connected: boolean
   left: boolean // left a started game: seat kept for the scoreboard, never resumable
   total: number
   joinedAt: number
   disconnectedAt: number | null
+  /** Last agent call (epoch ms); null for humans and bots. */
+  lastSeenAt: number | null
 }
 
 export type Room = {
@@ -43,6 +46,8 @@ export type Room = {
   cleanupAt: number | null
   /** When the lobby countdown ends (epoch ms); null while fewer than 2 seats. */
   lobbyStartsAt: number | null
+  /** Agent ids that asked to end the reveal early; cleared with each round. */
+  ready: string[]
   closed: boolean
 }
 
@@ -50,6 +55,7 @@ export type Ctx = { now: number; rng: () => number }
 
 export type Action =
   | { type: 'join'; playerId: string; name: string }
+  | { type: 'agentJoin'; playerId: string; name: string }
   | { type: 'reconnect'; playerId: string }
   | { type: 'disconnect'; playerId: string }
   | { type: 'leave'; playerId: string }
@@ -82,6 +88,7 @@ export function newRoom(code: string, ctx: Ctx, name: string): Room {
     finishedAt: null,
     cleanupAt: ctx.now + EMPTY_ROOM_MS,
     lobbyStartsAt: null,
+    ready: [],
     closed: false,
   }
 }
@@ -96,8 +103,14 @@ function findSeat(room: Room, id: string): Seat | undefined {
   return room.seats.find((s) => s.id === id)
 }
 
-function isConnectedHuman(seat: Seat): boolean {
+// A present player: connected, not left, not a bot. An agent counts while its lease keeps it connected.
+function isPresent(seat: Seat): boolean {
   return !seat.isBot && seat.connected && !seat.left
+}
+
+// Host eligibility: a present player that is not an agent.
+function isHuman(seat: Seat): boolean {
+  return isPresent(seat) && !seat.isAgent
 }
 
 function hasLocked(room: Room, id: string): boolean {
@@ -115,7 +128,7 @@ function pickIndex(rng: () => number, length: number): number {
 // emptySince is stamped once when the last connected human goes and kept until one is back,
 // so actions in a bot-only room never slide the cleanup deadline.
 function recomputeCleanup(room: Room, now: number): Room {
-  const emptySince = room.seats.some(isConnectedHuman) ? null : (room.emptySince ?? now)
+  const emptySince = room.seats.some(isPresent) ? null : (room.emptySince ?? now)
   const deadlines: number[] = []
   if (emptySince !== null) deadlines.push(emptySince + EMPTY_ROOM_MS)
   if (room.finishedAt !== null) deadlines.push(room.finishedAt + FINISHED_ROOM_MS)
@@ -132,7 +145,7 @@ function recomputeHost(room: Room): Room {
   const current = findSeat(room, room.hostId ?? '')
   if (current && !current.left && (current.connected || room.phase !== 'finished')) return room
   const next = room.seats
-    .filter(isConnectedHuman)
+    .filter(isHuman)
     .reduce<Seat | null>((best, s) => (best === null || s.joinedAt < best.joinedAt ? s : best), null)
   return { ...room, hostId: next ? next.id : null }
 }
@@ -192,7 +205,7 @@ function reveal(room: Room, now: number): Room {
 // or a connected, non-left human without a move. Disconnected or left humans never hold a round up.
 function canStillLock(room: Room, seat: Seat): boolean {
   if (hasLocked(room, seat.id)) return false
-  return seat.isBot || isConnectedHuman(seat)
+  return seat.isBot || isPresent(seat)
 }
 
 function maybeRevealEarly(room: Room, now: number): Room {
@@ -234,7 +247,7 @@ function seatCount(room: Room): number {
 // when the conditions stop holding. Outside the lobby there is no countdown.
 export function lobbyCountdown(room: Room, ctx: Ctx): Room {
   if (room.closed) return room
-  const allowed = room.phase === 'lobby' && seatCount(room) >= MIN_PLAYERS && room.seats.some(isConnectedHuman)
+  const allowed = room.phase === 'lobby' && seatCount(room) >= MIN_PLAYERS && room.seats.some(isPresent)
   if (!allowed) return room.lobbyStartsAt === null ? room : { ...room, lobbyStartsAt: null }
   return room.lobbyStartsAt === null ? { ...room, lobbyStartsAt: ctx.now + LOBBY_COUNTDOWN_MS } : room
 }
@@ -246,26 +259,35 @@ export function step(room: Room, action: Action, ctx: Ctx): Result {
   if (res.error !== undefined) return res
   const next = res.room
   // Only taking the last seat (join or addBot) starts a full room at once.
-  if ((action.type === 'join' || action.type === 'addBot') && !next.closed && next.phase === 'lobby'
+  if ((action.type === 'join' || action.type === 'agentJoin' || action.type === 'addBot') && !next.closed && next.phase === 'lobby'
     && seatCount(next) >= MAX_PLAYERS) {
     return { room: settle(startGame(next, ctx), ctx.now) }
   }
   return { room: lobbyCountdown(next, ctx) }
 }
 
+// Shared by join and agentJoin: the same lobby, capacity and name rules for every kind of player.
+function checkJoin(room: Room, playerId: string, name: string): { name: string } | { error: string } {
+  if (room.phase !== 'lobby') return { error: GAME_STARTED }
+  if (room.seats.length >= MAX_PLAYERS) return { error: ROOM_FULL }
+  if (room.seats.some((s) => s.id === playerId)) return { error: 'Already in the room' }
+  const v = validateName(name)
+  if ('error' in v) return { error: v.error }
+  if (room.seats.some((s) => sameName(s.name, v.name))) return { error: NAME_TAKEN }
+  return { name: v.name }
+}
+
 function stepAction(room: Room, action: Action, ctx: Ctx): Result {
   const now = ctx.now
   switch (action.type) {
-    case 'join': {
-      if (room.phase !== 'lobby') return fail(room, GAME_STARTED)
-      if (room.seats.length >= MAX_PLAYERS) return fail(room, ROOM_FULL)
-      if (room.seats.some((s) => s.id === action.playerId)) return fail(room, 'Already in the room')
-      const v = validateName(action.name)
+    case 'join':
+    case 'agentJoin': {
+      const isAgent = action.type === 'agentJoin'
+      const v = checkJoin(room, action.playerId, action.name)
       if ('error' in v) return fail(room, v.error)
-      if (room.seats.some((s) => sameName(s.name, v.name))) return fail(room, NAME_TAKEN)
       const seat: Seat = {
-        id: action.playerId, name: v.name, isBot: false, connected: true, left: false,
-        total: 0, joinedAt: now, disconnectedAt: null,
+        id: action.playerId, name: v.name, isBot: false, isAgent, connected: true, left: false,
+        total: 0, joinedAt: now, disconnectedAt: null, lastSeenAt: isAgent ? now : null,
       }
       return { room: settle({ ...room, seats: [...room.seats, seat] }, now) }
     }
@@ -297,8 +319,8 @@ function stepAction(room: Room, action: Action, ctx: Ctx): Result {
       const name = BOT_NAMES.find((n) => !room.seats.some((s) => sameName(s.name, n)))
       if (name === undefined) return fail(room, 'No more bot names available')
       const bot: Seat = {
-        id: nextBotId(room), name, isBot: true, connected: true, left: false,
-        total: 0, joinedAt: now, disconnectedAt: null,
+        id: nextBotId(room), name, isBot: true, isAgent: false, connected: true, left: false,
+        total: 0, joinedAt: now, disconnectedAt: null, lastSeenAt: null,
       }
       return { room: settle({ ...room, seats: [...room.seats, bot] }, now) }
     }
@@ -380,7 +402,7 @@ function tickOnce(room: Room, ctx: Ctx): Room | null {
   }
   // (d2) lobby countdown
   if (room.phase === 'lobby' && room.lobbyStartsAt !== null && room.lobbyStartsAt <= now) {
-    const canStart = seatCount(room) >= MIN_PLAYERS && room.seats.some(isConnectedHuman)
+    const canStart = seatCount(room) >= MIN_PLAYERS && room.seats.some(isPresent)
     return canStart ? startGame(room, ctx) : { ...room, lobbyStartsAt: null }
   }
   // (e) cleanup
@@ -441,7 +463,7 @@ export function viewFor(room: Room, playerId: string): GameView {
     modifier: inRound ? (room.modifiers[room.round - 1] ?? null) : null,
     endsAt: room.endsAt,
     players: room.seats.map((s) => ({
-      id: s.id, name: s.name, isBot: s.isBot, hasLocked: hasLocked(room, s.id),
+      id: s.id, name: s.name, isBot: s.isBot, isAgent: s.isAgent, hasLocked: hasLocked(room, s.id),
       total: s.total, connected: s.connected, left: s.left,
     })),
     youId: playerId,
@@ -457,7 +479,7 @@ export function viewFor(room: Room, playerId: string): GameView {
 export function roomSummary(room: Room): RoomSummary | null {
   if (room.closed || room.phase !== 'lobby') return null
   const players = seatCount(room)
-  if (players >= MAX_PLAYERS || !room.seats.some(isConnectedHuman)) return null
+  if (players >= MAX_PLAYERS || !room.seats.some(isPresent)) return null
   const host = findSeat(room, room.hostId ?? '') ?? room.seats.find((s) => !s.left)
   return {
     code: room.code, name: room.name, players, maxPlayers: MAX_PLAYERS,

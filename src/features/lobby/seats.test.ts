@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PlayerView } from '../../types/game'
 import { buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from './seats'
 
-const p = (id: string): PlayerView => ({ id, name: id, isBot: false, hasLocked: false, total: 0, connected: true, left: false })
+const p = (id: string): PlayerView => ({ id, name: id, isBot: false, isAgent: false, hasLocked: false, total: 0, connected: true, left: false })
 
 describe('buildSeatSlots', () => {
   it('fills seats first and pads with open ones up to max', () => {

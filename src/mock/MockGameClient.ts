@@ -128,6 +128,7 @@ export class MockGameClient implements GameClient {
       id: `bot-${this.nextBotId++}`,
       name,
       isBot: true,
+      isAgent: false,
       hasLocked: false,
       total: 0,
       connected: true,
@@ -196,11 +197,12 @@ export class MockGameClient implements GameClient {
     this.botMoves.clear()
     this.nextBotId = botCount + 1
     const players: PlayerView[] = [
-      { id: YOU_ID, name, isBot: false, hasLocked: false, total: 0, connected: true, left: false },
+      { id: YOU_ID, name, isBot: false, isAgent: false, hasLocked: false, total: 0, connected: true, left: false },
       ...Array.from({ length: botCount }, (_, i) => ({
         id: `bot-${i + 1}`,
         name: BOT_NAMES[i],
         isBot: true,
+        isAgent: false,
         hasLocked: false,
         total: 0,
         connected: true,
