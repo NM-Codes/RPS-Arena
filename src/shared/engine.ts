@@ -38,7 +38,7 @@ export type Room = {
   history: RoundResult[]
   lastResult: RoundResult | null
   winnerIds: string[]
-  /** When the room last became free of connected humans; null while one is connected. */
+  /** When the room last became free of present players (connected humans or live agents); null while one is present. */
   emptySince: number | null
   /** When the game entered 'finished'; null otherwise (cleared by playAgain). */
   finishedAt: number | null
@@ -84,7 +84,7 @@ export function newRoom(code: string, ctx: Ctx, name: string): Room {
     history: [],
     lastResult: null,
     winnerIds: [],
-    emptySince: ctx.now, // a new room has no connected human yet
+    emptySince: ctx.now, // a new room has no present player yet
     finishedAt: null,
     cleanupAt: ctx.now + EMPTY_ROOM_MS,
     lobbyStartsAt: null,
@@ -125,7 +125,7 @@ function pickIndex(rng: () => number, length: number): number {
   return Math.min(length - 1, Math.floor(rng() * length))
 }
 
-// emptySince is stamped once when the last connected human goes and kept until one is back,
+// emptySince is stamped once when the last present player goes and kept until one is back,
 // so actions in a bot-only room never slide the cleanup deadline.
 function recomputeCleanup(room: Room, now: number): Room {
   const emptySince = room.seats.some(isPresent) ? null : (room.emptySince ?? now)
@@ -202,7 +202,7 @@ function reveal(room: Room, now: number): Room {
 }
 
 // A seat can still lock if it is a bot that has not locked yet (its lock may be pending),
-// or a connected, non-left human without a move. Disconnected or left humans never hold a round up.
+// or a present player (human or live agent) without a move. Disconnected or left players never hold a round up.
 function canStillLock(room: Room, seat: Seat): boolean {
   if (hasLocked(room, seat.id)) return false
   return seat.isBot || isPresent(seat)
@@ -242,7 +242,7 @@ function seatCount(room: Room): number {
   return room.seats.filter((s) => !s.left).length
 }
 
-// Countdown rule: runs while >= 2 seats are in the lobby and at least one is a connected human
+// Countdown rule: runs while >= 2 seats are in the lobby and at least one is a present player
 // (a game never starts with nobody watching). It is never restarted by later joins, and cancelled
 // when the conditions stop holding. Outside the lobby there is no countdown.
 export function lobbyCountdown(room: Room, ctx: Ctx): Room {
