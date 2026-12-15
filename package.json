@@ -8,6 +8,7 @@
     "dev:server": "wrangler dev",
     "smoke": "node scripts/smoke.mjs",
     "scenarios": "node scripts/scenarios.mjs",
+    "agents": "node scripts/agents.mjs",
     "build": "npm run types && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
