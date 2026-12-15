@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PLAYERS } from './constants'
-import { newRoom, roomSummary, step, tick, viewFor, type Action, type Ctx, type Room } from './engine'
+import { AGENT_LEASE_MS, AGENT_RENEW_MS, EMPTY_ROOM_MS, LOBBY_GRACE_MS, MAX_PLAYERS } from './constants'
+import { newRoom, nextDueAt, roomSummary, step, tick, viewFor, type Action, type Ctx, type Room } from './engine'
 
 const ctx = (now = 1000): Ctx => ({ now, rng: () => 0.5 })
 
@@ -90,5 +90,91 @@ describe('engine agent seats', () => {
     let room = run(empty(), { type: 'join', playerId: 'p1', name: 'Ann' })
     room = run(room, { type: 'agentJoin', playerId: 'a1', name: 'Agent' })
     expect(viewFor(room, 'p1').players.map((p) => p.isAgent)).toEqual([false, true])
+  })
+
+  describe('presence lease', () => {
+    const lobbyWithAgent = (): Room => {
+      const room = run(empty(), { type: 'join', playerId: 'p1', name: 'Ann' }, 0)
+      return run(room, { type: 'agentJoin', playerId: 'a1', name: 'Agent' }, 0)
+    }
+    const choosing = (): Room => run(lobbyWithAgent(), { type: 'start', by: 'p1' }, 0)
+
+    it('agentSeen within AGENT_RENEW_MS returns the same room object (no write)', () => {
+      const room = lobbyWithAgent()
+      const res = step(room, { type: 'agentSeen', playerId: 'a1' }, ctx(AGENT_RENEW_MS - 1))
+      expect(res.error).toBeUndefined()
+      expect(res.room).toBe(room)
+    })
+
+    it('agentSeen after AGENT_RENEW_MS sets lastSeenAt', () => {
+      const room = run(lobbyWithAgent(), { type: 'agentSeen', playerId: 'a1' }, AGENT_RENEW_MS)
+      expect(room.seats.find((s) => s.id === 'a1')?.lastSeenAt).toBe(AGENT_RENEW_MS)
+    })
+
+    it('agentSeen on an unknown, left or human seat returns the error Player not in the room', () => {
+      const room = choosing()
+      const left = run(room, { type: 'leave', playerId: 'a1' }, 10)
+      for (const [r, id] of [[room, 'nobody'], [left, 'a1'], [room, 'p1']] as const) {
+        expect(step(r, { type: 'agentSeen', playerId: id }, ctx(20)).error).toBe('Player not in the room')
+      }
+    })
+
+    it('tick disconnects an agent whose lastSeenAt + AGENT_LEASE_MS has passed (lobby)', () => {
+      const room = run(empty(), { type: 'agentJoin', playerId: 'a1', name: 'Agent' }, 0)
+      expect(nextDueAt(room)).toBe(AGENT_LEASE_MS)
+      expect(tick(room, ctx(AGENT_LEASE_MS - 1)).seats[0].connected).toBe(true)
+      const lapsed = tick(room, ctx(AGENT_LEASE_MS))
+      expect(lapsed.seats[0]).toMatchObject({ connected: false, disconnectedAt: AGENT_LEASE_MS })
+    })
+
+    it('tick disconnects a lapsed agent in choosing', () => {
+      const room = choosing()
+      expect(nextDueAt(room)).toBeLessThan(AGENT_LEASE_MS)
+      const renewed = run(room, { type: 'agentSeen', playerId: 'a1' }, 14000)
+      expect(renewed.phase).toBe('choosing')
+      const lapsed = tick({ ...renewed, endsAt: 999999 }, ctx(14000 + AGENT_LEASE_MS))
+      expect(lapsed.seats[1]).toMatchObject({ connected: false, disconnectedAt: 14000 + AGENT_LEASE_MS })
+    })
+
+    it('nextDueAt returns the lease lapse time in choosing and reveal', () => {
+      const base = { ...choosing(), endsAt: 10 ** 9 }
+      expect(nextDueAt(base)).toBe(AGENT_LEASE_MS)
+      const reveal: Room = { ...base, phase: 'reveal', endsAt: null, revealUntil: 10 ** 9 }
+      expect(nextDueAt(reveal)).toBe(AGENT_LEASE_MS)
+      const lapsed = tick(reveal, ctx(AGENT_LEASE_MS))
+      expect(lapsed.seats[1]).toMatchObject({ connected: false, disconnectedAt: AGENT_LEASE_MS })
+    })
+
+    it('a lapsed agent does not hold a choosing round open and scores 0 for it', () => {
+      const room = { ...choosing(), endsAt: 10 ** 9 }
+      const locked = run(room, { type: 'submitMove', by: 'p1', move: 'rock' }, 100)
+      expect(locked.phase).toBe('choosing')
+      const lapsed = tick(locked, ctx(AGENT_LEASE_MS))
+      expect(lapsed.phase).toBe('reveal')
+      expect(lapsed.seats.find((s) => s.id === 'a1')?.total).toBe(0)
+    })
+
+    it('agentSeen on a lapsed seat reconnects it; not possible once left', () => {
+      const lone = run(empty(), { type: 'agentJoin', playerId: 'a1', name: 'Agent' }, 0)
+      const lapsed = tick(lone, ctx(AGENT_LEASE_MS))
+      const back = run(lapsed, { type: 'agentSeen', playerId: 'a1' }, AGENT_LEASE_MS + 5)
+      expect(back.seats[0]).toMatchObject({ connected: true, disconnectedAt: null, lastSeenAt: AGENT_LEASE_MS + 5 })
+      const started = choosing()
+      const left = run(started, { type: 'leave', playerId: 'a1' }, 10)
+      expect(step(left, { type: 'agentSeen', playerId: 'a1' }, ctx(AGENT_LEASE_MS)).error).toBe('Player not in the room')
+    })
+
+    it('a lapsed lobby agent is removed after LOBBY_GRACE_MS and the lone-agent room cleans up after EMPTY_ROOM_MS', () => {
+      let room = run(empty(), { type: 'agentJoin', playerId: 'a1', name: 'Agent' }, 0)
+      room = tick(room, ctx(AGENT_LEASE_MS))
+      expect(room.seats).toHaveLength(1)
+      expect(room.emptySince).toBe(AGENT_LEASE_MS)
+      expect(nextDueAt(room)).toBe(AGENT_LEASE_MS + LOBBY_GRACE_MS)
+      room = tick(room, ctx(AGENT_LEASE_MS + LOBBY_GRACE_MS))
+      expect(room.seats).toHaveLength(0)
+      expect(room.closed).toBe(false)
+      room = tick(room, ctx(AGENT_LEASE_MS + EMPTY_ROOM_MS))
+      expect(room.closed).toBe(true)
+    })
   })
 })

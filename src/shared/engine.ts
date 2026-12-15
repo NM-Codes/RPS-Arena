@@ -1,7 +1,7 @@
 import { BOT_STRATEGIES } from './bots'
 import { GAME_STARTED, HOST_ONLY, NAME_TAKEN, ROOM_FULL } from './errors'
 import {
-  BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS,
+  AGENT_LEASE_MS, AGENT_RENEW_MS, BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS,
   MAX_PLAYERS, MIN_PLAYERS, REVEAL_MS, ROUND_MS,
 } from './constants'
 import { drawModifiers, TOTAL_ROUNDS } from './modifiers'
@@ -56,6 +56,7 @@ export type Ctx = { now: number; rng: () => number }
 export type Action =
   | { type: 'join'; playerId: string; name: string }
   | { type: 'agentJoin'; playerId: string; name: string }
+  | { type: 'agentSeen'; playerId: string }
   | { type: 'reconnect'; playerId: string }
   | { type: 'disconnect'; playerId: string }
   | { type: 'leave'; playerId: string }
@@ -291,6 +292,14 @@ function stepAction(room: Room, action: Action, ctx: Ctx): Result {
       }
       return { room: settle({ ...room, seats: [...room.seats, seat] }, now) }
     }
+    case 'agentSeen': {
+      // Renews the lease. Within AGENT_RENEW_MS the same room is returned so nothing is written.
+      const seat = findSeat(room, action.playerId)
+      if (!seat || !seat.isAgent || seat.left) return fail(room, 'Player not in the room')
+      if (seat.connected && seat.lastSeenAt !== null && now - seat.lastSeenAt < AGENT_RENEW_MS) return { room }
+      const renewed = updateSeat(room, seat.id, { lastSeenAt: now, connected: true, disconnectedAt: null })
+      return { room: seat.connected ? renewed : settle(renewed, now) }
+    }
     case 'reconnect': {
       // A seat that left a started game is gone for good.
       const seat = findSeat(room, action.playerId)
@@ -392,6 +401,12 @@ function tickOnce(room: Room, ctx: Ctx): Room | null {
   if (room.phase === 'choosing' && room.endsAt !== null && room.endsAt <= now) return reveal(room, now)
   // (c) reveal auto-advance
   if (room.phase === 'reveal' && room.revealUntil !== null && room.revealUntil <= now) return advance(room, ctx)
+  // (c2) agent lease expiry, in every phase
+  const lapsed = room.seats.find(isLeaseLapsed(now))
+  if (lapsed) {
+    const marked = updateSeat(room, lapsed.id, { connected: false, disconnectedAt: now })
+    return maybeRevealEarly(recomputeHost(marked), now)
+  }
   // (d) lobby grace
   if (room.phase === 'lobby') {
     const expired = (s: Seat) => {
@@ -408,6 +423,11 @@ function tickOnce(room: Room, ctx: Ctx): Room | null {
   // (e) cleanup
   if (room.cleanupAt !== null && room.cleanupAt <= now) return { ...room, closed: true }
   return null
+}
+
+// A connected agent whose lease has run out (lastSeenAt + AGENT_LEASE_MS <= now).
+function isLeaseLapsed(now: number): (seat: Seat) => boolean {
+  return (s) => s.isAgent && s.connected && !s.left && s.lastSeenAt !== null && s.lastSeenAt + AGENT_LEASE_MS <= now
 }
 
 // End of the lobby grace for a disconnected human; null for bots and connected humans.
@@ -439,6 +459,9 @@ export function nextDueAt(room: Room): number | null {
       if (end !== null) times.push(end)
     }
     if (room.lobbyStartsAt !== null) times.push(room.lobbyStartsAt)
+  }
+  for (const seat of room.seats) {
+    if (seat.isAgent && seat.connected && !seat.left && seat.lastSeenAt !== null) times.push(seat.lastSeenAt + AGENT_LEASE_MS)
   }
   if (room.cleanupAt !== null) times.push(room.cleanupAt)
   return times.length > 0 ? Math.min(...times) : null
