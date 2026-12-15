@@ -147,6 +147,7 @@ client displays what the server sends).
 
 - [UX flows and screen states](docs/ux/flows.md)
 - [Design tokens](docs/ux/tokens.md)
+- [Bring your own AI: MCP endpoint and example strategy file](docs/agents.md)
 - [Prototype design spec](docs/superpowers/specs/2026-12-07-ux-prototype-design.md) and [implementation plan](docs/superpowers/plans/2026-12-07-ux-prototype.md)
 
 ## Contributing
