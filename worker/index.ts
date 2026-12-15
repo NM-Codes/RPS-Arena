@@ -1,5 +1,8 @@
 // Worker entry. Only /api/* and /ws/* reach this code (assets.run_worker_first in wrangler.jsonc);
 // everything else is served from dist/ with the SPA fallback.
+import { McpServer } from '@modelcontextprotocol/server'
+import { createMcpHandler } from 'agents/mcp/server'
+import { z } from 'zod'
 import { generateCode } from '../src/shared/roomCode'
 import {
   createLimitKey,
@@ -13,6 +16,20 @@ export { Directory } from './directory'
 export { Room } from './room'
 
 const CREATE_ATTEMPTS = 5
+
+// Throwaway spike server: later tasks replace it with the real agent tools.
+function createMcpServer(): McpServer {
+  const server = new McpServer({ name: 'rps-arena', version: '0.0.0' })
+  server.registerTool(
+    'hello',
+    { description: 'Return a greeting', inputSchema: z.object({ name: z.string().optional() }) },
+    async ({ name }) => ({ content: [{ type: 'text', text: `Hello, ${name ?? 'World'}!` }] }),
+  )
+  return server
+}
+
+// No CORS (MCP clients are not browsers). Origin and Host default to localhost and workers.dev.
+const handleMcp = createMcpHandler(createMcpServer, { route: '/mcp', corsOptions: false })
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -61,8 +78,9 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname === '/mcp') return handleMcp(request, env, ctx)
     const route = parseRoute(request.method, url.pathname)
     switch (route.kind) {
       case 'create': {
