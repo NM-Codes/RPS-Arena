@@ -315,4 +315,15 @@ describe('engine agent seats', () => {
       expect(room.ready).toEqual([])
     })
   })
+
+  it('playAgain drops agent seats, so no ghost agent starts the lobby countdown', () => {
+    let room = run(empty(), { type: 'join', playerId: 'p1', name: 'Ann' }, 100)
+    room = run(room, { type: 'agentJoin', playerId: 'a1', name: 'Agent' }, 200)
+    room = run(room, { type: 'start', by: 'p1' }, 300)
+    room = { ...room, phase: 'finished', finishedAt: 400, endsAt: null }
+    room = run(room, { type: 'playAgain', by: 'p1' }, 1000)
+    expect(room.phase).toBe('lobby')
+    expect(room.seats.map((s) => s.id)).toEqual(['p1'])
+    expect(room.lobbyStartsAt).toBeNull()
+  })
 })

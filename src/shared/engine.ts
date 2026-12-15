@@ -385,14 +385,15 @@ function stepAction(room: Room, action: Action, ctx: Ctx): Result {
     case 'playAgain': {
       if (action.by !== room.hostId) return fail(room, HOST_ONLY)
       if (room.phase !== 'finished') return fail(room, 'Game is not finished')
-      // Left seats go. Disconnected humans keep their seat and get a fresh lobby grace from now, so a
+      // Left seats and agent seats go: an agent is not carried into the next game (its token is then
+      // invalid) and rejoins by code if it wants another. Disconnected humans keep their seat and get a fresh lobby grace from now, so a
       // player who was away for a long time mid-game can still come back to the lobby.
       const lobby: Room = {
         ...room,
         phase: 'lobby', round: 0, modifiers: [], moves: {}, botPlan: {},
         endsAt: null, revealUntil: null, history: [], lastResult: null, winnerIds: [], finishedAt: null, lobbyStartsAt: null,
         seats: room.seats
-          .filter((s) => !s.left)
+          .filter((s) => !s.left && !s.isAgent)
           .map((s) => ({ ...s, total: 0, disconnectedAt: s.disconnectedAt === null ? null : now })),
       }
       return { room: settle(lobby, now) }
@@ -451,7 +452,7 @@ function isLeaseLapsed(now: number): (seat: Seat) => boolean {
   return (s) => s.isAgent && s.connected && !s.left && s.lastSeenAt !== null && s.lastSeenAt + AGENT_LEASE_MS <= now
 }
 
-// End of the lobby grace for a disconnected human; null for bots and connected humans.
+// End of the lobby grace for a disconnected human or a lapsed agent; null for bots and connected seats.
 function lobbyGraceEnd(seat: Seat): number | null {
   return seat.isBot || seat.disconnectedAt === null ? null : seat.disconnectedAt + LOBBY_GRACE_MS
 }
