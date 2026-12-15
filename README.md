@@ -18,7 +18,7 @@ React client talks to it over WebSocket. Humans join with a 4-character code; th
 
 ### Architecture
 
-- **One Worker** (`worker/index.ts`) serves the Vite build (`dist/`) as static assets. Only `/api/*` and `/ws/*`
+- **One Worker** (`worker/index.ts`) serves the Vite build (`dist/`) as static assets. Only `/api/*`, `/ws/*` and `/mcp`
   reach the Worker code (`assets.run_worker_first` in `wrangler.jsonc`); `POST /api/create` makes a room and
   `/ws/<code>` upgrades to a WebSocket. The WebSocket Origin must equal the Worker's own origin.
 - **`Room` Durable Object** (`worker/room.ts`), one per room code, with SQLite storage (migration tag `v1`) and the
@@ -100,7 +100,7 @@ This was read from the docs and not run here.
   get higher latency.
 - A disconnected player still counts as a player: in the lobby the host can start a game with them (they show as
   `away`). In the lobby their seat is released after 60 s of being disconnected (`LOBBY_GRACE_MS`). In a started
-  game it is kept until the room is cleaned up: 30 min with no connected human, or 1 h after the game finished.
+  game it is kept until the room is cleaned up: 30 min with no present player, or 1 h after the game finished.
   After "Play again" a player who is still away gets a fresh 60 s grace in the lobby.
 - No accounts: the seat is a token in `localStorage`, so clearing it loses the seat.
 

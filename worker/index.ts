@@ -1,4 +1,4 @@
-// Worker entry. Only /api/* and /ws/* reach this code (assets.run_worker_first in wrangler.jsonc);
+// Worker entry. Only /api/*, /ws/* and /mcp reach this code (assets.run_worker_first in wrangler.jsonc);
 // everything else is served from dist/ with the SPA fallback.
 import { createMcpHandler } from 'agents/mcp/server'
 import { generateCode } from '../src/shared/roomCode'
@@ -7,7 +7,9 @@ import { createAgentServer } from './mcp'
 import {
   createLimitKey,
   createRateLimitedBody,
-  isSameOrigin, isWebSocketUpgrade,   MAX_CREATE_BODY_BYTES,
+  isSameOrigin,
+  isWebSocketUpgrade,
+  MAX_CREATE_BODY_BYTES,
   parseCreateBody,
   parseRoute,
 } from './lib'
