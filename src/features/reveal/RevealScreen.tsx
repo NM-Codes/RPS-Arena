@@ -5,6 +5,7 @@ import { useGame } from '../../hooks/useGame'
 import type { RoundResult } from '../../types/game'
 import { formatPoints, formatSigned } from '../../lib/format'
 import { presenceLabel } from '../../lib/presence'
+import { aiMarker } from '../lobby/seats'
 import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
 import { ScoresPanel } from './ScoresPanel'
@@ -88,9 +89,10 @@ function RevealContent({ result }: { result: RoundResult }) {
                     {you && (
                       <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">You</span>
                     )}
-                    {p.isBot && (
+                    {aiMarker(p) && (
                       <span className="rounded-full border border-pop bg-rosewood px-2 text-xs font-semibold text-white">
                         AI
+                        <span className="sr-only">{aiMarker(p)?.srText}</span>
                       </span>
                     )}
                     {presence && <span className="text-sm text-muted">{presence}</span>}

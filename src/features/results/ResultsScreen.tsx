@@ -5,6 +5,7 @@ import { useGame } from '../../hooks/useGame'
 import { formatPoints } from '../../lib/format'
 import { presenceLabel } from '../../lib/presence'
 import { isHost } from '../lobby/rules'
+import { aiMarker } from '../lobby/seats'
 import { ordinal, rankStandings, resultsAnnouncement, resultsHeadline } from './standings'
 
 export function ResultsScreen() {
@@ -72,9 +73,10 @@ export function ResultsScreen() {
                   {you && (
                     <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">You</span>
                   )}
-                  {player.isBot && (
+                  {aiMarker(player) && (
                     <span className="rounded-full border border-pop bg-rosewood px-2 text-xs font-semibold text-white">
                       AI
+                      <span className="sr-only">{aiMarker(player)?.srText}</span>
                     </span>
                   )}
                   {presence && <span className="text-sm text-muted">{presence}</span>}
