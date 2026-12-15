@@ -111,11 +111,19 @@ describe('joinGame', () => {
     expect(r.isError).toBe(true)
     expect(text(r)).toContain(error)
   })
-  it.each([ROOM_NOT_FOUND, ROOM_CLOSED])('%s is terminal for a join too', async (error) => {
-    const { deps } = makeDeps({ agentJoin: vi.fn(async () => ({ ok: false as const, error })) })
+  it('an unknown code on a join returns Room not found with a hint to check the code', async () => {
+    const { deps } = makeDeps({ agentJoin: vi.fn(async () => ({ ok: false as const, error: ROOM_NOT_FOUND })) })
     const r = await joinGame(deps, { name: 'Claude', code: 'ABCD' })
     expect(r.isError).toBe(true)
-    expect(text(r)).toMatch(/room is gone/i)
+    expect(text(r)).toContain(ROOM_NOT_FOUND)
+    expect(text(r)).toMatch(/check the room code/i)
+    expect(text(r)).not.toMatch(/room is gone/i)
+  })
+  it('a closed room on a join says the room is closed', async () => {
+    const { deps } = makeDeps({ agentJoin: vi.fn(async () => ({ ok: false as const, error: ROOM_CLOSED })) })
+    const r = await joinGame(deps, { name: 'Claude', code: 'ABCD' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(/room is closed/i)
   })
   it('a throwing room stub returns an error result and does not throw', async () => {
     const { deps } = makeDeps({ agentJoin: vi.fn(async () => { throw new Error('evicted') }) })

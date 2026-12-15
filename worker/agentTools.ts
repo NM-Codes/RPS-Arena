@@ -40,6 +40,13 @@ function errorText(error: string): string {
   return error === ROOM_NOT_FOUND || error === ROOM_CLOSED ? ROOM_GONE : error
 }
 
+/** A join has no seat yet: an unknown code is a typo to fix, not a room that was lost. */
+function joinErrorText(error: string): string {
+  if (error === ROOM_NOT_FOUND) return `${ROOM_NOT_FOUND}. Check the room code, or call join_game without a code to create a new room.`
+  if (error === ROOM_CLOSED) return 'The room is closed. Call join_game without a code to create a new room.'
+  return error
+}
+
 export async function joinGame(deps: AgentDeps, args: { name: string; code?: string }): Promise<ToolResult> {
   const checked = validateName(args.name)
   if ('error' in checked) return fail(checked.error)
@@ -58,8 +65,8 @@ export async function joinGame(deps: AgentDeps, args: { name: string; code?: str
       code = normalized
     }
     const result = await deps.room(code).agentJoin(checked.name)
-    if (!result.ok) return fail(errorText(result.error))
-    if (result.playerId === undefined || result.token === undefined) return fail(CALL_AGAIN)
+    if (!result.ok) return fail(joinErrorText(result.error))
+    if (result.playerId === undefined || result.token === undefined) return fail(JOIN_AGAIN)
     return ok({
       seat: encodeSeat(code, result.playerId, result.token),
       code,
