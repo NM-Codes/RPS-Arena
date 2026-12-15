@@ -499,6 +499,15 @@ async function handles() {
   }
   t.check((await ada.getState()).data?.phase === 'lobby', 'the real handle still works')
 
+  // A human's own id and token must not work as an agent seat handle.
+  const humanSeat = `${code}.${H.playerId}.${H.token}` // same format as encodeSeat in src/shared/agent.ts
+  for (const tool of ['get_state', 'submit_move', 'wait_for_next_round']) {
+    const r = await call(tool, tool === 'submit_move' ? { seat: humanSeat, move: 'rock' } : { seat: humanSeat })
+    t.check(r.isError && r.text === INVALID_SESSION, `${tool} with the human's id and token: "${r.text.slice(0, 90)}"`)
+  }
+  const halSeat = H.state.players.find((p) => p.name === 'Hal')
+  t.check(halSeat?.isAgent === false && halSeat?.connected === true && H.state.players.length === 2, "Hal's seat is unchanged after the human-token attempts")
+
   // A browser must not drive an agent seat.
   const thief = connect(code, 'Thief')
   await thief.opened
