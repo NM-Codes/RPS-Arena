@@ -9,6 +9,7 @@
     "smoke": "node scripts/smoke.mjs",
     "scenarios": "node scripts/scenarios.mjs",
     "agents": "node scripts/agents.mjs",
+    "strategies": "node scripts/strategies.mjs",
     "build": "npm run types && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
