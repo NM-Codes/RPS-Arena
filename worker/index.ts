@@ -28,8 +28,15 @@ function createMcpServer(): McpServer {
   return server
 }
 
-// No CORS (MCP clients are not browsers). Origin and Host default to localhost and workers.dev.
-const handleMcp = createMcpHandler(createMcpServer, { route: '/mcp', corsOptions: false })
+// No CORS (MCP clients are not browsers). Host and Origin hostnames are limited to this app's host and
+// localhost; the exact-origin check in fetch() below is stricter still for browser requests.
+const MCP_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]', 'rps-arena.enem-dev.workers.dev']
+const handleMcp = createMcpHandler(createMcpServer, {
+  route: '/mcp',
+  corsOptions: false,
+  allowedHostnames: MCP_HOSTNAMES,
+  allowedOriginHostnames: MCP_HOSTNAMES,
+})
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -80,7 +87,12 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
-    if (url.pathname === '/mcp') return handleMcp(request, env, ctx)
+    if (url.pathname === '/mcp') {
+      // MCP clients send no Origin; a request that carries one (a browser) must be our own origin.
+      const origin = request.headers.get('Origin')
+      if (origin !== null && !isSameOrigin(origin, request.url)) return json({ error: 'Forbidden' }, 403)
+      return handleMcp(request, env, ctx)
+    }
     const route = parseRoute(request.method, url.pathname)
     switch (route.kind) {
       case 'create': {
