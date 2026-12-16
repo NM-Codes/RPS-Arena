@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlayerView } from '../../types/game'
-import { aiMarker, buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from './seats'
+import { aiMarker, buildAgentPrompt, buildInviteUrl, mcpAddCommand, mcpUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from './seats'
 
 const p = (id: string): PlayerView => ({ id, name: id, isBot: false, isAgent: false, hasLocked: false, total: 0, connected: true, left: false })
 
@@ -50,5 +50,29 @@ describe('aiMarker', () => {
   it('names bots and AI agents differently', () => {
     expect(aiMarker({ isBot: true, isAgent: false })).toEqual({ kind: 'bot', label: 'Bot', srText: '' })
     expect(aiMarker({ isBot: false, isAgent: true })).toEqual({ kind: 'agent', label: 'AI', srText: ' agent' })
+  })
+})
+
+describe('mcpUrl', () => {
+  it('uses the page origin in production', () => {
+    expect(mcpUrl('https://rps-arena.enem-dev.workers.dev')).toBe('https://rps-arena.enem-dev.workers.dev/mcp')
+  })
+  it('points a localhost page at the Worker port, since Vite does not serve /mcp', () => {
+    expect(mcpUrl('http://localhost:5173')).toBe('http://localhost:8787/mcp')
+    expect(mcpUrl('http://127.0.0.1:5173')).toBe('http://127.0.0.1:8787/mcp')
+  })
+})
+
+describe('agent connect texts', () => {
+  const origin = 'https://rps-arena.enem-dev.workers.dev'
+  it('builds the Claude Code command', () => {
+    expect(mcpAddCommand(origin)).toBe('claude mcp add --transport http rps-arena https://rps-arena.enem-dev.workers.dev/mcp')
+  })
+  it('puts the room code and the server URL in the prompt, and says what to do without the tools', () => {
+    const prompt = buildAgentPrompt(origin, 'K7QX')
+    expect(prompt).toContain('room K7QX')
+    expect(prompt).toContain('join_game with code "K7QX"')
+    expect(prompt).toContain('https://rps-arena.enem-dev.workers.dev/mcp')
+    expect(prompt).toContain('tell me instead of guessing')
   })
 })

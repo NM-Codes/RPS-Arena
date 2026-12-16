@@ -52,3 +52,32 @@ export function presenceText(p: Pick<PlayerView, 'connected' | 'left'>): string 
   if (label === 'away') return 'Disconnected'
   return null
 }
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1']
+const LOCAL_WORKER_PORT = '8787'
+
+/**
+ * The MCP endpoint for this page's origin. In local development the page is served by Vite (which only proxies
+ * /api and /ws), while /mcp lives on the Worker, so a localhost origin points at the Worker's port instead.
+ */
+export function mcpUrl(origin: string): string {
+  const url = new URL(origin)
+  if (LOCAL_HOSTS.includes(url.hostname)) url.port = LOCAL_WORKER_PORT
+  return `${url.origin}/mcp`
+}
+
+/** Claude Code command that connects an AI to the game's MCP server (the first-time setup step). */
+export function mcpAddCommand(origin: string): string {
+  return `claude mcp add --transport http rps-arena ${mcpUrl(origin)}`
+}
+
+/** What the player pastes into their own AI so it joins this room as a player. */
+export function buildAgentPrompt(origin: string, code: string): string {
+  return (
+    `Play Rock Paper Scissors in RPS Arena room ${code}. ` +
+    `Use the rps-arena MCP tools (server: ${mcpUrl(origin)}): call join_game with code "${code}" and a short name, ` +
+    `then repeat wait_for_next_round and submit_move until the game is finished. ` +
+    `Each round lasts 15 seconds, so answer quickly. ` +
+    `If you do not have these tools, tell me instead of guessing.`
+  )
+}

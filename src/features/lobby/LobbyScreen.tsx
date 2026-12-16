@@ -10,7 +10,8 @@ import { leaveAndFocusHome } from "../../app/leave";
 import { LobbyCountdown } from "./LobbyCountdown";
 import { SeatTag } from "./SeatTag";
 import { buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from "./seats";
-import { addedPlayer, canAddBot, canStart as canStartGame, isHost, nextRemoveIndex } from "./rules";
+import { AiPlayerCard } from "./AiPlayerCard";
+import { addedAgent, addedPlayer, canAddAgent, canAddBot, canStart as canStartGame, isHost, nextRemoveIndex } from "./rules";
 
 export function LobbyScreen() {
   const { state, client } = useGame();
@@ -21,6 +22,8 @@ export function LobbyScreen() {
   const [starting, setStarting] = useState(false);
   const [botBusy, setBotBusy] = useState(false);
   const [botMessage, setBotMessage] = useState("");
+  // Set when the player copied the AI prompt (re-set on every copy): the ids present then, so the next AI agent to join is noticed.
+  const [aiWait, setAiWait] = useState<{ ids: Set<string> } | null>(null);
   const mounted = useRef(true);
   const playersHeadingRef = useRef<HTMLHeadingElement>(null);
   const addBotRef = useRef<HTMLButtonElement>(null);
@@ -72,6 +75,10 @@ export function LobbyScreen() {
   const host = isHost(state);
   const canStart = canStartGame(state.players);
   const addBotAllowed = canAddBot(state.players);
+  // Derived, not stored: an AI agent that joined after the prompt was copied ends the wait and is announced.
+  const joinedAgent = aiWait ? addedAgent(aiWait.ids, state.players) : undefined;
+  const waitingForAi = aiWait !== null && !joinedAgent;
+  const firstOpenKey = slots.find((s) => s.kind === "open")?.key;
 
   const inviteUrl = buildInviteUrl(window.location.origin, state.roomCode);
   const canShare = typeof navigator.share === "function";
@@ -152,6 +159,32 @@ export function LobbyScreen() {
     void botAction(() => client.removeBot(id), { kind: "remove", id, name, index });
   }
 
+  const botControls = host ? (
+    <>
+      <Button
+        variant="ghost"
+        ref={addBotRef}
+        onClick={addBot}
+        aria-disabled={!addBotAllowed || botBusy || undefined}
+        aria-describedby="bot-hint"
+      >
+        Add bot
+      </Button>
+      <p id="bot-hint" className="text-sm text-muted">
+        {state.players.length >= MAX_PLAYERS
+          ? `The room is full (${MAX_PLAYERS} players).`
+          : addBotAllowed
+            ? "Bots count as players and pick on their own."
+            : "No more bot names are available."}
+      </p>
+      {botError && (
+        <p role="alert" className="text-sm text-danger">
+          {botError}
+        </p>
+      )}
+    </>
+  ) : null;
+
   const seatMotion = reduceMotion
     ? { initial: false as const, exit: { opacity: 0, transition: { duration: 0 } } }
     : {
@@ -229,7 +262,9 @@ export function LobbyScreen() {
                     >
                       +
                     </span>
-                    <span className="text-sm text-muted">Open seat</span>
+                    <span className="text-sm text-muted">
+                      {waitingForAi && slot.key === firstOpenKey ? "Waiting for your AI…" : "Open seat"}
+                    </span>
                   </motion.li>
                 );
               }
@@ -274,7 +309,7 @@ export function LobbyScreen() {
 
       <div className="flex flex-col gap-4">
         <p role="status" className="sr-only">
-          {botMessage}
+          {botMessage || (joinedAgent ? `${joinedAgent.name} joined as an AI player` : "")}
         </p>
         {host ? (
           <>
@@ -298,33 +333,17 @@ export function LobbyScreen() {
                 </p>
               )}
             </div>
-            <div className="flex flex-col gap-2">
-              <Button
-                variant="ghost"
-                ref={addBotRef}
-                onClick={addBot}
-                aria-disabled={!addBotAllowed || botBusy || undefined}
-                aria-describedby="bot-hint"
-              >
-                Add bot
-              </Button>
-              <p id="bot-hint" className="text-sm text-muted">
-                {state.players.length >= MAX_PLAYERS
-                  ? `The room is full (${MAX_PLAYERS} players).`
-                  : addBotAllowed
-                    ? "Bots count as players and pick on their own."
-                    : "No more bot names are available."}
-              </p>
-              {botError && (
-                <p role="alert" className="text-sm text-danger">
-                  {botError}
-                </p>
-              )}
-            </div>
           </>
         ) : (
           <p className="glass rounded-2xl px-5 py-3 text-muted">Waiting for the host to start</p>
         )}
+        <AiPlayerCard
+          roomCode={state.roomCode}
+          origin={window.location.origin}
+          full={!canAddAgent(state.players)}
+          botControls={botControls}
+          onPromptCopied={() => setAiWait({ ids: new Set(state.players.map((p) => p.id)) })}
+        />
         <Button variant="ghost" onClick={() => leaveAndFocusHome(client)}>
           Leave
         </Button>
