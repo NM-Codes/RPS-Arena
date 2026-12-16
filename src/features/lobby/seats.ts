@@ -36,10 +36,13 @@ export function idleStatus(seats: number, host: boolean): string {
   return host ? 'Ready when you are' : 'Waiting for the host to start'
 }
 
-/** Seat kind for the "AI" tag: the visible text is "AI", the hidden suffix says which kind (null for humans). */
-export function aiMarker(p: Pick<PlayerView, 'isBot' | 'isAgent'>): { srText: string } | null {
-  if (p.isAgent) return { srText: ' agent' }
-  if (p.isBot) return { srText: ' bot' }
+/**
+ * Tag for a non-human seat. The visible text differs ("Bot" = built in, "AI" = an outside agent) so colour is
+ * never the only cue; the hidden suffix spells "AI" out as "AI agent". Null for humans.
+ */
+export function aiMarker(p: Pick<PlayerView, 'isBot' | 'isAgent'>): { kind: 'bot' | 'agent'; label: string; srText: string } | null {
+  if (p.isAgent) return { kind: 'agent', label: 'AI', srText: ' agent' }
+  if (p.isBot) return { kind: 'bot', label: 'Bot', srText: '' }
   return null
 }
 
