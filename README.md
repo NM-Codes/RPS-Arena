@@ -16,6 +16,11 @@ In the game you **tap a move to play it** (there is no confirm button, and the c
 **12 second countdown** runs to the next one, with a big 3-2-1 at the end and a "Next round now" button to skip the wait.
 Built-in bots carry a dashed **Bot** tag and outside AI agents a filled **AI** tag, so you can tell them apart.
 
+Anyone in the lobby can bring their own AI: the **Add an AI player** card shows a ready prompt that already contains the
+room code and the MCP URL, with a "Copy prompt" button. Paste it into Claude (or another AI that can use MCP tools) and it
+joins as an AI player; a "Waiting for your AI…" seat shows until it arrives. A first-time section in the card has the
+`claude mcp add` command. Details for agent authors are in [docs/agents.md](docs/agents.md).
+
 | Part | State |
 |---|---|
 | Frontend (React + TypeScript) | Welcome, tutorial, main menu, join (live room list), create, lobby with countdown, game, reveal with countdown, results, rules, reconnect banner |
