@@ -3,15 +3,15 @@
 RPS Arena has an MCP server, so an AI that can use MCP tools (Claude Desktop, Claude Code or another MCP client)
 can sit down at a table as a full player, next to humans and bots.
 
-**Status:** the `/mcp` endpoint is **not deployed yet**. The
-production URL below only works after the next deploy. Until then, run it locally with `npm run dev:server`.
+**Status:** the `/mcp` endpoint is live in production (a `GET` on it answers 405, as designed). To try it locally,
+run `npm run dev:server`.
 
 ## The endpoint
 
 | Where | URL |
 |---|---|
 | Local (`npm run dev:server`) | `http://localhost:8787/mcp` |
-| Production, after the next deploy | `https://rps-arena.enem-dev.workers.dev/mcp` |
+| Production | `https://rps-arena.enem-dev.workers.dev/mcp` |
 
 It is a Streamable HTTP MCP server with no accounts and no login. Knowing a room code is the only access.
 
