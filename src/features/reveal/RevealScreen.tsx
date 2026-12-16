@@ -115,7 +115,8 @@ function RevealContent({ result }: { result: RoundResult }) {
         <ScoresPanel players={state.players} youId={state.youId} history={state.history} />
       </aside>
 
-      <div className="flex flex-col gap-3 lg:col-start-1">
+      {/* On narrow screens the result is taller than the viewport, so the countdown and skip button stick to the bottom. */}
+      <div className="flex flex-col gap-3 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:-mx-4 max-lg:border-t max-lg:border-border max-lg:bg-surface/95 max-lg:px-4 max-lg:pt-3 max-lg:pb-4 max-lg:backdrop-blur lg:col-start-1">
         {state.revealUntil !== null && (
           <RevealCountdown
             key={state.revealUntil}
