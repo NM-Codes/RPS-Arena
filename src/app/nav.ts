@@ -12,11 +12,13 @@ export function isView(value: unknown): value is View {
 /**
  * First view of a fresh page load. An invite link (`?room=CODE`) opens Join; a stored room session means the
  * client resumes into the room, so the view underneath is the menu (shown again after leaving). Otherwise the
- * welcome screen, every time. `tutorialSeen` is part of the contract but decided later, by `afterWelcome`.
+ * welcome screen, but only until the tutorial has been finished or skipped once (`tutorialSeen`): that flag marks
+ * the end of the first-time flow, so someone who left in the middle of it sees the welcome again, and a returning
+ * visitor goes straight to the menu.
  */
 export function initialView(opts: { tutorialSeen: boolean; hasSession: boolean; roomParam: string | null }): View {
   if (opts.roomParam !== null) return 'join'
-  if (opts.hasSession) return 'menu'
+  if (opts.hasSession || opts.tutorialSeen) return 'menu'
   return 'welcome'
 }
 
