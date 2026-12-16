@@ -80,3 +80,14 @@ export function revealCountdownLabel(seconds: number, round: number, totalRounds
 export function revealAnnouncement(seconds: number, round: number, totalRounds: number): string {
   return seconds === BIG_COUNT_FROM ? `${revealCountdownLabel(seconds, round, totalRounds)}.` : ''
 }
+
+/** Who is holding the reveal, for the visible line ("Paused by Ann", "You paused"). */
+export function pausedByLabel(name: string, isYou: boolean): string {
+  return isYou ? 'You paused' : `Paused by ${name}`
+}
+
+/** One spoken cue when the pause starts, and one when it ends (nothing in between). */
+export function pauseAnnouncement(paused: boolean, everPaused: boolean, name: string, isYou: boolean): string {
+  if (paused) return `${pausedByLabel(name, isYou)}. The next round waits. It resumes by itself after a minute.`
+  return everPaused ? 'Resumed.' : ''
+}

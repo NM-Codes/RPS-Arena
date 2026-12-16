@@ -67,6 +67,7 @@ const EMPTY_STATE: GameState = {
   modifier: null,
   endsAt: null,
   revealUntil: null,
+  revealPause: null,
   players: [],
   youId: '',
   hostId: '',
@@ -82,6 +83,15 @@ const fail = (error: string): ClientResult => ({ ok: false, error })
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isRevealPause(value: unknown): value is { byId: string; leftMs: number; resumesAt: number } {
+  return (
+    isRecord(value) &&
+    typeof value.byId === 'string' &&
+    typeof value.leftMs === 'number' &&
+    typeof value.resumesAt === 'number'
+  )
 }
 
 /** Parses a server frame. Anything else (the plain-text `pong`, binary, junk) gives null. */
@@ -106,6 +116,7 @@ function parseServerMessage(data: unknown): ServerMessage | null {
       if (s.endsAt !== null && typeof s.endsAt !== 'number') return null
       if (s.lobbyStartsAt != null && typeof s.lobbyStartsAt !== 'number') return null
       if (s.revealUntil != null && typeof s.revealUntil !== 'number') return null
+      if (s.revealPause != null && !isRevealPause(s.revealPause)) return null
       return { type: 'state', state: s as GameView, serverNow: value.serverNow }
     }
     case 'ack':
@@ -265,6 +276,14 @@ export class WebSocketGameClient implements GameClient {
     void this.request({ type: 'next' })
   }
 
+  pauseReveal(): void {
+    void this.request({ type: 'pauseReveal' })
+  }
+
+  resumeReveal(): void {
+    void this.request({ type: 'resumeReveal' })
+  }
+
   playAgain(): void {
     void this.request({ type: 'playAgain' })
   }
@@ -385,6 +404,7 @@ export class WebSocketGameClient implements GameClient {
           ...view,
           endsAt: view.endsAt === null ? null : view.endsAt - offset,
           revealUntil: view.revealUntil == null ? null : view.revealUntil - offset,
+          revealPause: view.revealPause == null ? null : { ...view.revealPause, resumesAt: view.revealPause.resumesAt - offset },
           // Same server-to-local clock shift as endsAt, so the lobby countdown matches the server.
           lobbyStartsAt: view.lobbyStartsAt == null ? null : view.lobbyStartsAt - offset,
           connection: 'connected',

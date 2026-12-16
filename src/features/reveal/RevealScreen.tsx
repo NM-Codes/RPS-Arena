@@ -8,9 +8,9 @@ import { presenceLabel } from '../../lib/presence'
 import { SeatTag } from '../lobby/SeatTag'
 import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
-import { RevealCountdown } from './RevealCountdown'
+import { PausedCountdown, RevealCountdown } from './RevealCountdown'
 import { ScoresPanel } from './ScoresPanel'
-import { announcement, calculationLine, headline, nextRoundLabel } from './summary'
+import { announcement, calculationLine, headline, nextRoundLabel, pauseAnnouncement } from './summary'
 
 export function RevealScreen() {
   const { state } = useGame()
@@ -28,19 +28,23 @@ export function RevealScreen() {
 }
 
 function RevealContent({ result }: { result: RoundResult }) {
-  const { state, client } = useGame()
+  const { state } = useGame()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [message, setMessage] = useState('')
 
   // Land on the result: the game screen that held focus has just unmounted.
   // The live region starts empty and is filled after mount so screen readers
   // see a change and announce it.
+  // Keyed on the round, not on `result`: every state message from the server carries a new `result` object, and
+  // refocusing then would pull focus off the Pause button (and re-announce the result) on each pause or resume.
+  const round = result.round
   useEffect(() => {
     headingRef.current?.focus()
     // Deferred a frame so the empty region is in the DOM before its text changes.
     const frame = requestAnimationFrame(() => setMessage(announcement(result, state.youId)))
     return () => cancelAnimationFrame(frame)
-  }, [result, state.youId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round, state.youId])
 
   const myMove = result.moves[state.youId] ?? null
 
@@ -117,19 +121,65 @@ function RevealContent({ result }: { result: RoundResult }) {
 
       {/* On narrow screens the result is taller than the viewport, so the countdown and skip button stick to the bottom. */}
       <div className="flex flex-col gap-3 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:-mx-4 max-lg:border-t max-lg:border-border max-lg:bg-surface/95 max-lg:px-4 max-lg:pt-3 max-lg:pb-4 max-lg:backdrop-blur lg:col-start-1">
-        {state.revealUntil !== null && (
+        <RevealControls />
+      </div>
+    </main>
+  )
+}
+
+/**
+ * Countdown, Pause/Resume and the skip button. Pause and Resume are one button, so focus stays on it when it
+ * flips. While paused, Next is `aria-disabled` (the server ignores it) and Resume becomes the one yellow button.
+ */
+function RevealControls() {
+  const { state, client } = useGame()
+  const pause = state.revealPause
+  const paused = pause !== null
+  // Set during render (not in an effect): once a pause has been seen, the end of it is announced as "Resumed.".
+  const [everPaused, setEverPaused] = useState(false)
+  if (paused && !everPaused) setEverPaused(true)
+
+  const by = pause ? state.players.find((p) => p.id === pause.byId) : undefined
+  const byName = by?.name ?? 'a player'
+  const byYou = pause?.byId === state.youId
+
+  return (
+    <>
+      {pause ? (
+        <PausedCountdown pause={pause} byName={byName} byYou={byYou} round={state.round} totalRounds={state.totalRounds} />
+      ) : (
+        state.revealUntil !== null && (
           <RevealCountdown
             key={state.revealUntil}
             revealUntil={state.revealUntil}
             round={state.round}
             totalRounds={state.totalRounds}
           />
-        )}
-        {/* The countdown moves on by itself; this only skips the wait, so it is no longer the yellow call to action. */}
-        <Button variant="ghost" onClick={() => client.continueToNextRound()}>
+        )
+      )}
+      <p role="status" className="sr-only">
+        {pauseAnnouncement(paused, everPaused, byName, byYou)}
+      </p>
+      <div className="flex gap-3">
+        <Button
+          variant={paused ? 'primary' : 'ghost'}
+          className="shrink-0"
+          onClick={() => (paused ? client.resumeReveal() : client.pauseReveal())}
+        >
+          {paused ? 'Resume' : 'Pause'}
+        </Button>
+        {/* The countdown moves on by itself; this only skips the wait, so it is never the yellow call to action. */}
+        <Button
+          variant="ghost"
+          className="flex-1"
+          aria-disabled={paused || undefined}
+          onClick={() => {
+            if (!paused) client.continueToNextRound()
+          }}
+        >
           {nextRoundLabel(state.round, state.totalRounds)} now
         </Button>
       </div>
-    </main>
+    </>
   )
 }

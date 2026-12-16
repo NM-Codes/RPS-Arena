@@ -2,7 +2,7 @@ import { BOT_STRATEGIES } from './bots'
 import { GAME_STARTED, HOST_ONLY, NAME_TAKEN, ROOM_FULL } from './errors'
 import {
   AGENT_LEASE_MS, AGENT_RENEW_MS, BOT_MAX_DELAY_MS, BOT_MIN_DELAY_MS, BOT_NAMES, EMPTY_ROOM_MS, FINISHED_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS,
-  MAX_PLAYERS, MIN_PLAYERS, REVEAL_MS, ROUND_MS,
+  MAX_PLAYERS, MIN_PLAYERS, PAUSE_MAX_MS, RESUME_MIN_MS, REVEAL_MS, ROUND_MS,
 } from './constants'
 import { drawModifiers, TOTAL_ROUNDS } from './modifiers'
 import { getWinners, scoreRound } from './scoring'
@@ -35,6 +35,8 @@ export type Room = {
   botPlan: Record<string, { at: number; move: Move }> // bot locks not yet due
   endsAt: number | null
   revealUntil: number | null
+  /** A running pause of the reveal (then `revealUntil` is null): who paused, time left, and when it resumes by itself. */
+  pause: { by: string; leftMs: number; until: number } | null
   history: RoundResult[]
   lastResult: RoundResult | null
   winnerIds: string[]
@@ -66,6 +68,8 @@ export type Action =
   | { type: 'start'; by: string }
   | { type: 'submitMove'; by: string; move: Move }
   | { type: 'next'; by: string }
+  | { type: 'pause'; by: string }
+  | { type: 'resume'; by: string }
   | { type: 'playAgain'; by: string }
 
 type Result = { room: Room; error?: string }
@@ -83,6 +87,7 @@ export function newRoom(code: string, ctx: Ctx, name: string): Room {
     botPlan: {},
     endsAt: null,
     revealUntil: null,
+    pause: null,
     history: [],
     lastResult: null,
     winnerIds: [],
@@ -196,6 +201,7 @@ function reveal(room: Room, now: number): Room {
     phase: 'reveal',
     endsAt: null,
     revealUntil: now + REVEAL_MS,
+    pause: null,
     botPlan: {},
     seats: room.seats.map((s) => ({ ...s, total: s.total + (points[s.id] ?? 0) })),
     history: [...room.history, result],
@@ -226,7 +232,14 @@ function finish(room: Room, now: number): Room {
 
 // From 'reveal': open the next round, or finish after the last one.
 function advance(room: Room, ctx: Ctx): Room {
-  return room.round >= TOTAL_ROUNDS ? finish(room, ctx.now) : openRound(room, room.round + 1, ctx)
+  const base: Room = { ...room, pause: null }
+  return room.round >= TOTAL_ROUNDS ? finish(base, ctx.now) : openRound(base, room.round + 1, ctx)
+}
+
+// Ends a pause: the countdown continues with what was left (at least RESUME_MIN_MS, so the 3-2-1 can play).
+function resumeReveal(room: Room, now: number): Room {
+  if (room.pause === null) return room
+  return { ...room, pause: null, revealUntil: now + Math.max(room.pause.leftMs, RESUME_MIN_MS) }
 }
 
 // Shared by the host's start and the lobby countdown.
@@ -380,7 +393,21 @@ function stepAction(room: Room, action: Action, ctx: Ctx): Result {
       if (room.phase !== 'reveal') return { room }
       const seat = findSeat(room, action.by)
       if (!seat || seat.left) return fail(room, 'Player not in the room')
+      // While paused Next does nothing: the pause is a hold, and skipping it would defeat it.
+      if (room.pause !== null) return { room }
       return { room: settle(advance(room, ctx), now) }
+    }
+    case 'pause':
+    case 'resume': {
+      // Any present human can pause or resume the reveal for the whole room; agents and bots cannot.
+      // Silent no-ops when there is nothing to do, so two simultaneous presses are harmless.
+      if (room.phase !== 'reveal') return { room }
+      const seat = findSeat(room, action.by)
+      if (!seat || seat.left || seat.isBot || seat.isAgent) return fail(room, 'Player not in the room')
+      if (action.type === 'resume') return { room: resumeReveal(room, now) }
+      if (room.pause !== null || room.revealUntil === null) return { room }
+      const pause = { by: seat.id, leftMs: Math.max(0, room.revealUntil - now), until: now + PAUSE_MAX_MS }
+      return { room: { ...room, revealUntil: null, pause } }
     }
     case 'playAgain': {
       if (action.by !== room.hostId) return fail(room, HOST_ONLY)
@@ -391,7 +418,7 @@ function stepAction(room: Room, action: Action, ctx: Ctx): Result {
       const lobby: Room = {
         ...room,
         phase: 'lobby', round: 0, modifiers: [], moves: {}, botPlan: {},
-        endsAt: null, revealUntil: null, history: [], lastResult: null, winnerIds: [], finishedAt: null, lobbyStartsAt: null,
+        endsAt: null, revealUntil: null, pause: null, history: [], lastResult: null, winnerIds: [], finishedAt: null, lobbyStartsAt: null,
         seats: room.seats
           .filter((s) => !s.left && !s.isAgent)
           .map((s) => ({ ...s, total: 0, disconnectedAt: s.disconnectedAt === null ? null : now })),
@@ -421,6 +448,8 @@ function tickOnce(room: Room, ctx: Ctx): Room | null {
   }
   // (b) round end
   if (room.phase === 'choosing' && room.endsAt !== null && room.endsAt <= now) return reveal(room, now)
+  // (c0) a pause that ran out resumes by itself
+  if (room.phase === 'reveal' && room.pause !== null && room.pause.until <= now) return resumeReveal(room, now)
   // (c) reveal auto-advance
   if (room.phase === 'reveal' && room.revealUntil !== null && room.revealUntil <= now) return advance(room, ctx)
   // (c2) agent lease expiry, in every phase
@@ -475,6 +504,7 @@ export function nextDueAt(room: Room): number | null {
     if (room.endsAt !== null) times.push(room.endsAt)
   }
   if (room.phase === 'reveal' && room.revealUntil !== null) times.push(room.revealUntil)
+  if (room.phase === 'reveal' && room.pause !== null) times.push(room.pause.until)
   if (room.phase === 'lobby') {
     for (const seat of room.seats) {
       const end = lobbyGraceEnd(seat)
@@ -508,6 +538,10 @@ export function viewFor(room: Room, playerId: string): GameView {
     modifier: inRound ? (room.modifiers[room.round - 1] ?? null) : null,
     endsAt: room.endsAt,
     revealUntil: room.phase === 'reveal' ? room.revealUntil : null,
+    revealPause:
+      room.phase === 'reveal' && room.pause !== null
+        ? { byId: room.pause.by, leftMs: room.pause.leftMs, resumesAt: room.pause.until }
+        : null,
     players: room.seats.map((s) => ({
       id: s.id, name: s.name, isBot: s.isBot, isAgent: s.isAgent, hasLocked: hasLocked(room, s.id),
       total: s.total, connected: s.connected, left: s.left,

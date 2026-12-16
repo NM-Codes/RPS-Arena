@@ -32,6 +32,7 @@ const EMPTY_STATE: GameState = {
   modifier: null,
   endsAt: null,
   revealUntil: null,
+  revealPause: null,
   players: [],
   youId: YOU_ID,
   hostId: YOU_ID,
@@ -155,6 +156,11 @@ export class MockGameClient implements GameClient {
     this.state = EMPTY_STATE
     this.emit()
   }
+
+  // The mock has no shared countdown to hold, so pausing is a no-op here.
+  pauseReveal(): void {}
+
+  resumeReveal(): void {}
 
   continueToNextRound(): void {
     if (this.state.phase !== 'reveal') return

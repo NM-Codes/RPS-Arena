@@ -9,6 +9,8 @@ export type ClientMessage = { reqId: number } & (
   | { type: 'removeBot'; playerId: string }
   | { type: 'submitMove'; move: Move }
   | { type: 'next' }
+  | { type: 'pauseReveal' }
+  | { type: 'resumeReveal' }
   | { type: 'playAgain' }
   | { type: 'leave' }
   /** No-op that makes the room apply any overdue timer (the alarm can arrive late). */
@@ -60,6 +62,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       case 'start':
       case 'addBot':
       case 'next':
+      case 'pauseReveal':
+      case 'resumeReveal':
       case 'playAgain':
       case 'leave':
       case 'sync':

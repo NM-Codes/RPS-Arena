@@ -1,5 +1,9 @@
 export const ROUND_MS = 15000
 export const REVEAL_MS = 12000
+/** How long one player's pause can hold the reveal before it resumes by itself. */
+export const PAUSE_MAX_MS = 60000
+/** After a resume the countdown never has less than this left, so the 3-2-1 can play. */
+export const RESUME_MIN_MS = 3000
 export const LOBBY_GRACE_MS = 60000
 export const EMPTY_ROOM_MS = 1800000
 export const FINISHED_ROOM_MS = 3600000
