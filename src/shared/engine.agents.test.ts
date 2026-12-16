@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AGENT_LEASE_MS, AGENT_RENEW_MS, EMPTY_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS, MAX_PLAYERS, REVEAL_MS } from './constants'
+import { AGENT_LEASE_MS, AGENT_RENEW_MS, EMPTY_ROOM_MS, LOBBY_COUNTDOWN_MS, LOBBY_GRACE_MS, MAX_PLAYERS } from './constants'
 import { TOTAL_ROUNDS } from './modifiers'
 import { newRoom, nextDueAt, roomSummary, step, tick, viewFor, type Action, type Ctx, type Room } from './engine'
 
@@ -182,6 +182,7 @@ describe('engine agent seats', () => {
   describe('early end of reveal', () => {
     // Lobby filled at t=0, agents renewed just before the countdown ends, game starts at T0.
     const T0 = LOBBY_COUNTDOWN_MS
+    const LONG_REVEAL_MS = 30000
     const started = (extra: 'human' | 'bot' | null = null, renewIds: string[] = ['a1', 'a2']): Room => {
       let room = run(empty(), { type: 'agentJoin', playerId: 'a1', name: 'Agent1' }, 0)
       room = run(room, { type: 'agentJoin', playerId: 'a2', name: 'Agent2' }, 0)
@@ -198,9 +199,11 @@ describe('engine agent seats', () => {
     const revealed = (extra: 'human' | 'bot' | null = null, renewIds?: string[]): Room => {
       let room = started(extra, renewIds)
       for (const s of room.seats.filter((x) => !x.isBot)) room = run(room, { type: 'submitMove', by: s.id, move: 'rock' }, T0 + 100)
-      room = tick(room, ctx(T0 + 14000))
+      if (room.phase === 'choosing') room = tick(room, ctx(T0 + 14000)) // a bot never locks: wait for the timer
       expect(room.phase).toBe('reveal')
-      return room
+      // Pin a long reveal: these tests are about agent leases and readiness, and must not depend on how long the
+      // production REVEAL_MS happens to be (the lease is 45 s, longer than the reveal).
+      return { ...room, revealUntil: T0 + 100 + LONG_REVEAL_MS }
     }
     const T1 = T0 + 14500
     const renew = (room: Room, now: number): Room =>
@@ -254,7 +257,7 @@ describe('engine agent seats', () => {
       room = run(room, { type: 'agentReady', playerId: 'a2' }, T1)
       expect(room.phase).toBe('reveal')
       expect(tick(room, ctx(T1 + 1)).phase).toBe('reveal')
-      expect(tick(room, ctx(T0 + 100 + REVEAL_MS)).phase).toBe('choosing')
+      expect(tick(room, ctx(T0 + 100 + LONG_REVEAL_MS)).phase).toBe('choosing')
     })
 
     it('a human that disconnects lets a fully ready agent set end the reveal', () => {
@@ -274,7 +277,7 @@ describe('engine agent seats', () => {
     })
 
     // Unrenewed agents were last seen at 0, so they lapse at AGENT_LEASE_MS (45000), inside the
-    // reveal that started at T0 + 100 and runs until T0 + 100 + REVEAL_MS (60100).
+    // reveal that started at T0 + 100 and is pinned to run until T0 + 100 + LONG_REVEAL_MS (60100).
     it('a lapsed agent does not block: if the only unready agent lapses, the reveal ends', () => {
       let room = revealed(null, ['a1'])
       room = run(room, { type: 'agentReady', playerId: 'a1' }, T1)

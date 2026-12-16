@@ -8,6 +8,7 @@ import { presenceLabel } from '../../lib/presence'
 import { SeatTag } from '../lobby/SeatTag'
 import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
+import { RevealCountdown } from './RevealCountdown'
 import { ScoresPanel } from './ScoresPanel'
 import { announcement, calculationLine, headline, nextRoundLabel } from './summary'
 
@@ -114,9 +115,20 @@ function RevealContent({ result }: { result: RoundResult }) {
         <ScoresPanel players={state.players} youId={state.youId} history={state.history} />
       </aside>
 
-      <Button className="lg:col-start-1" onClick={() => client.continueToNextRound()}>
-        {nextRoundLabel(state.round, state.totalRounds)}
-      </Button>
+      <div className="flex flex-col gap-3 lg:col-start-1">
+        {state.revealUntil !== null && (
+          <RevealCountdown
+            key={state.revealUntil}
+            revealUntil={state.revealUntil}
+            round={state.round}
+            totalRounds={state.totalRounds}
+          />
+        )}
+        {/* The countdown moves on by itself; this only skips the wait, so it is no longer the yellow call to action. */}
+        <Button variant="ghost" onClick={() => client.continueToNextRound()}>
+          {nextRoundLabel(state.round, state.totalRounds)} now
+        </Button>
+      </div>
     </main>
   )
 }

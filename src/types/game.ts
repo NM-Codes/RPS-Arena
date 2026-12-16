@@ -36,6 +36,8 @@ export type GameState = {
   totalRounds: number
   modifier: Modifier | null
   endsAt: number | null
+  /** Server epoch ms (client: local clock) when the reveal ends and the next round opens; null outside a reveal. */
+  revealUntil: number | null
   players: PlayerView[]
   youId: string
   hostId: string

@@ -66,6 +66,7 @@ const EMPTY_STATE: GameState = {
   totalRounds: TOTAL_ROUNDS,
   modifier: null,
   endsAt: null,
+  revealUntil: null,
   players: [],
   youId: '',
   hostId: '',
@@ -104,6 +105,7 @@ function parseServerMessage(data: unknown): ServerMessage | null {
       if (typeof s.roomCode !== 'string' || !Array.isArray(s.players) || typeof s.phase !== 'string') return null
       if (s.endsAt !== null && typeof s.endsAt !== 'number') return null
       if (s.lobbyStartsAt != null && typeof s.lobbyStartsAt !== 'number') return null
+      if (s.revealUntil != null && typeof s.revealUntil !== 'number') return null
       return { type: 'state', state: s as GameView, serverNow: value.serverNow }
     }
     case 'ack':
@@ -382,6 +384,7 @@ export class WebSocketGameClient implements GameClient {
         const next: GameState = {
           ...view,
           endsAt: view.endsAt === null ? null : view.endsAt - offset,
+          revealUntil: view.revealUntil == null ? null : view.revealUntil - offset,
           // Same server-to-local clock shift as endsAt, so the lobby countdown matches the server.
           lobbyStartsAt: view.lobbyStartsAt == null ? null : view.lobbyStartsAt - offset,
           connection: 'connected',

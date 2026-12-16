@@ -31,6 +31,7 @@ const EMPTY_STATE: GameState = {
   totalRounds: TOTAL_ROUNDS,
   modifier: null,
   endsAt: null,
+  revealUntil: null,
   players: [],
   youId: YOU_ID,
   hostId: YOU_ID,
