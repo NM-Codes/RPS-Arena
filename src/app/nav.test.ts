@@ -12,9 +12,11 @@ import {
 } from './nav'
 
 describe('initialView', () => {
-  it('shows welcome on a fresh open, whether or not the tutorial was seen', () => {
+  it('shows welcome on a first visit, before the tutorial was finished or skipped', () => {
     expect(initialView({ tutorialSeen: false, hasSession: false, roomParam: null })).toBe('welcome')
-    expect(initialView({ tutorialSeen: true, hasSession: false, roomParam: null })).toBe('welcome')
+  })
+  it('goes straight to the menu for a returning visitor', () => {
+    expect(initialView({ tutorialSeen: true, hasSession: false, roomParam: null })).toBe('menu')
   })
   it('goes to the menu when a room session will resume', () => {
     expect(initialView({ tutorialSeen: false, hasSession: true, roomParam: null })).toBe('menu')
