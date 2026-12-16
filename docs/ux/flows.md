@@ -9,6 +9,9 @@ Status: multiplayer. The Worker and a `Room` Durable Object are the referee; the
 
 Home -> Lobby -> Game (tap a move) -> Reveal -> (next round: Game ...) -> Results -> Play again -> Lobby.
 
+- **First visit:** the welcome screen, then the tutorial; finishing or skipping the tutorial sets the "seen" flag
+  (`rps-arena:tutorial-seen`). After that a fresh page load goes straight to the menu. An invite link (`?room=CODE`) and a stored
+  room seat skip the welcome as before, and "How to play" in the menu replays the tutorial.
 - **Create:** Home, enter a name, "Create room". The lobby shows the 4-character room code; the creator is the host.
 - **Join:** Home, enter the code and a name, "Join room". The player lands in the same lobby. Share the code with
   "Copy code" in the lobby.
