@@ -6,21 +6,31 @@ What makes it more than a toy: **you score by being in the minority.** The best 
 
 ## Status
 
-Playable multiplayer prototype. Rooms run on a Cloudflare Worker with one Durable Object per room code, and the
-React client talks to it over WebSocket. Humans join with a 4-character code; the host can add bots. An MCP endpoint (`/mcp`) lets AI agents play as full players, see [docs/agents.md](docs/agents.md); it is not deployed to production yet. Elo / `skill.md` comparison is still to come.
+Playable multiplayer game, live at https://rps-arena.enem-dev.workers.dev. Rooms run on a Cloudflare Worker with one
+Durable Object per room code, and the React client talks to it over WebSocket. Players pick a room from the live list of
+open rooms, or join with a 4-character code or an invite link; the host can add bots, and a lobby countdown starts the
+game on its own. An MCP endpoint (`/mcp`) lets outside AI agents play as full players, see [docs/agents.md](docs/agents.md).
+Elo is still to come.
+
+In the game you **tap a move to play it** (there is no confirm button, and the choice is final). After each round a
+**12 second countdown** runs to the next one, with a big 3-2-1 at the end and a "Next round now" button to skip the wait.
+Built-in bots carry a dashed **Bot** tag and outside AI agents a filled **AI** tag, so you can tell them apart.
 
 | Part | State |
 |---|---|
-| Frontend (React + TypeScript) | Home (create/join), rules, lobby, game, reveal, results, reconnect banner |
-| Game server (Cloudflare Worker + `Room` Durable Object) | Working: rooms, bots, rounds, scoring, reconnect |
-| MCP server for AI agents (`/mcp`, 4 tools) | Working locally, not yet deployed |
-| Elo / `skill.md` comparison | Later |
+| Frontend (React + TypeScript) | Welcome, tutorial, main menu, join (live room list), create, lobby with countdown, game, reveal with countdown, results, rules, reconnect banner |
+| Game server (Cloudflare Worker + `Room` and `Directory` Durable Objects) | Live: rooms, room list, bots, rounds, scoring, reconnect |
+| MCP server for AI agents (`/mcp`, 4 tools) | Live |
+| Offline strategy comparison (`npm run strategies`) | Working: compares `skill.md`-style strategies on the real engine |
+| Elo | Later |
 
 ### Architecture
 
 - **One Worker** (`worker/index.ts`) serves the Vite build (`dist/`) as static assets. Only `/api/*`, `/ws/*` and `/mcp`
   reach the Worker code (`assets.run_worker_first` in `wrangler.jsonc`); `POST /api/create` makes a room and
   `/ws/<code>` upgrades to a WebSocket. The WebSocket Origin must equal the Worker's own origin.
+- **`Directory` Durable Object** (`worker/directory.ts`): one global instance that keeps the live list of open rooms
+  (`GET /api/rooms`, `GET /ws/rooms`) and the per-IP limit on room creation.
 - **`Room` Durable Object** (`worker/room.ts`), one per room code, with SQLite storage (migration tag `v1`) and the
   WebSocket Hibernation API. The room state is stored, and timers (round end, bot moves, cleanup) run as alarms,
   so an idle room can hibernate.
@@ -32,12 +42,12 @@ React client talks to it over WebSocket. Humans join with a 4-character code; th
 
 ## Game rules
 
-- A game is **10 rounds** between 2 and 10 players. Each round every player secretly picks Rock, Paper or Scissors (15 seconds), then all picks are revealed at once.
+- A game is **10 rounds** between 2 and 10 players. Each round every player secretly picks Rock, Paper or Scissors (15 seconds; a tap plays the move and it is final), then all picks are revealed at once. The reveal lasts 12 seconds before the next round starts by itself.
 - Rock beats Scissors, Scissors beats Paper, Paper beats Rock.
 - **Points = b / n**, where `b` is the number of players your move beats and `n` is the number of players who picked the same move as you (yourself included).
   - Example: 1 Rock vs 4 Scissors → the Rock player scores 4 / 1 = 4. 4 Scissors vs 1 Paper → each Scissors player scores 1 / 4 = 0.25.
 - Each round has a **modifier** announced before you choose, e.g. "Paper +0.5". It is added to everyone who picked that move, win or lose. Totals can go negative.
-- A player who does not lock in before the timer scores 0 that round and counts for nobody's `b` or `n`.
+- A player who does not play before the timer scores 0 that round and counts for nobody's `b` or `n`.
 - Highest total after round 10 wins; ties share the win.
 
 ## Getting started
@@ -73,6 +83,10 @@ npm run dev            # Vite dev server
 npm run dev:server     # wrangler dev (local Worker + Durable Object)
 npm run smoke -- [url] # plays a full game against a running Worker (or SMOKE_URL=...); needs Node 22.18+;
                        # refuses non-local URLs without --allow-remote
+npm run scenarios      # multi-client scenarios (host handover, lobby grace, room list...) against a local Worker
+npm run agents         # MCP agent scenarios against a local Worker (run npm run build first)
+npm run strategies     # offline: plays many games on the real engine and compares strategies by win rate
+                       # (--help for options; see docs/agents.md)
 npm test               # unit tests (Vitest)
 npm run lint           # oxlint
 npm run types          # wrangler types
@@ -83,13 +97,12 @@ npm run deploy:preview # build + wrangler versions upload: uploads a version wit
 ```
 
 Deploying is manual; nothing deploys automatically. **`npm run deploy` publishes to production
-(https://rps-arena.enem-dev.workers.dev) and applies the Durable Object migration `v1`
-(`new_sqlite_classes: ["Room"]`).** Run it only deliberately.
+(https://rps-arena.enem-dev.workers.dev).** Run it only deliberately. The Durable Object migrations (`Room` in `v1`, `Directory` in `v2`)
+are already applied in production.
 
 `npm run deploy:preview` uploads a version without making it live. According to the Cloudflare docs, a version
-upload cannot apply Durable Object class lifecycle changes such as the creation in migration `v1`: those must go
-through `wrangler deploy`. So expect `deploy:preview` to be refused until `npm run deploy` has applied `v1` once.
-This was read from the docs and not run here.
+upload cannot apply Durable Object class lifecycle changes (new classes in a migration): those must go through
+`wrangler deploy`. This was read from the docs and not run here.
 
 ## Known limitations
 
@@ -117,16 +130,16 @@ This was read from the docs and not run here.
 ```
 src/
   app/          app shell: GameProvider, client singleton, connection banner, screen wrapper
-  features/     one folder per screen: home, rules, lobby, game, reveal, results
+  features/     one folder per screen: welcome, tutorial, menu, join, create, lobby, game, reveal, results, rules
   components/   shared UI (Button, vendored beUI components)
-  hooks/        useGame, useCountdown, usePrefersReducedMotion
+  hooks/        useGame, useNav, useNow (and useCountdown), useRoomList, usePrefersReducedMotion
   lib/          GameClient interface, WebSocketGameClient, formatting, vendored beUI helpers
   shared/       game engine, scoring, protocol and error strings shared by Worker and client
   mock/         MockGameClient (test double)
   types/        game types
   styles/       Tailwind setup and design tokens
 worker/         Worker entry and the Room Durable Object
-scripts/        smoke.mjs end-to-end test against a local Worker
+scripts/        smoke, scenarios and agents (end-to-end against a local Worker), strategies (offline comparison)
 docs/
   ux/           UX notes: design tokens and player flows
   superpowers/  design specs and implementation plans
@@ -146,7 +159,7 @@ client displays what the server sends).
 
 - [UX flows and screen states](docs/ux/flows.md)
 - [Design tokens](docs/ux/tokens.md)
-- [Bring your own AI: MCP endpoint and example strategy file](docs/agents.md)
+- [Bring your own AI: MCP endpoint and example strategy file](docs/agents.md) (example: [docs/agents/skill.example.md](docs/agents/skill.example.md))
 - [Prototype design spec](docs/superpowers/specs/2026-12-07-ux-prototype-design.md) and [implementation plan](docs/superpowers/plans/2026-12-07-ux-prototype.md)
 
 ## Contributing
