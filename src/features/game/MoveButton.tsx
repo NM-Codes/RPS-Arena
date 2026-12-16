@@ -4,26 +4,22 @@ import { MOVE_META } from './moves'
 
 type MoveButtonProps = {
   move: Move
-  checked: boolean
-  focusable: boolean
+  pending: boolean
   disabled: boolean
   onSelect: (move: Move) => void
   buttonRef: (el: HTMLButtonElement | null) => void
 }
 
-export function MoveButton({ move, checked, focusable, disabled, onSelect, buttonRef }: MoveButtonProps) {
+export function MoveButton({ move, pending, disabled, onSelect, buttonRef }: MoveButtonProps) {
   const { label, icon } = MOVE_META[move]
   return (
     <button
       ref={buttonRef}
       type="button"
-      role="radio"
-      aria-checked={checked}
-      tabIndex={focusable ? 0 : -1}
       disabled={disabled}
       onClick={() => onSelect(move)}
       className={`flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl border-2 px-2 py-3 text-lg font-semibold transition duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked
+        pending
           ? 'glass border-neon bg-neon/15 text-text shadow-[0_0_24px_-6px_var(--color-neon)]'
           : 'glass text-text motion-safe:hover:-translate-y-1 hover:border-neon'
       }`}
@@ -38,43 +34,37 @@ export function MoveButton({ move, checked, focusable, disabled, onSelect, butto
 
 type MovePickerProps = {
   labelledBy: string
-  value: Move | null
+  /** The move being sent right now (highlighted until the server answers), or null. */
+  pending: Move | null
   disabled: boolean
-  onChange: (move: Move) => void
+  onPick: (move: Move) => void
 }
 
-/** Radio group of the three moves: arrows move and select, Space/Enter/tap select. */
-export function MovePicker({ labelledBy, value, disabled, onChange }: MovePickerProps) {
+/**
+ * The three moves. Tapping one plays it straight away (there is no separate confirm step).
+ * Arrow keys only move focus, so a stray key press never plays a move; Enter/Space/tap play it.
+ */
+export function MovePicker({ labelledBy, pending, disabled, onPick }: MovePickerProps) {
   const refs = useRef<Record<Move, HTMLButtonElement | null>>({ rock: null, paper: null, scissors: null })
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (step === undefined || disabled) return
+    if (step === undefined) return
     e.preventDefault()
     const focused = MOVES.findIndex((m) => refs.current[m] === document.activeElement)
-    const from = focused === -1 ? MOVES.indexOf(value ?? MOVES[0]) : focused
-    const next = MOVES[(from + step + MOVES.length) % MOVES.length]
-    onChange(next)
+    const next = MOVES[(Math.max(focused, 0) + step + MOVES.length) % MOVES.length]
     refs.current[next]?.focus()
   }
 
   return (
-    <div
-      role="radiogroup"
-      aria-labelledby={labelledBy}
-      aria-disabled={disabled || undefined}
-      onKeyDown={onKeyDown}
-      className="grid grid-cols-3 gap-3"
-    >
-      {MOVES.map((move, i) => (
+    <div role="group" aria-labelledby={labelledBy} onKeyDown={onKeyDown} className="grid grid-cols-3 gap-3">
+      {MOVES.map((move) => (
         <MoveButton
           key={move}
           move={move}
-          checked={value === move}
-          // Roving tabindex: one Tab stop for the whole group.
-          focusable={value === null ? i === 0 : value === move}
+          pending={pending === move}
           disabled={disabled}
-          onSelect={onChange}
+          onSelect={onPick}
           buttonRef={(el) => {
             refs.current[move] = el
           }}

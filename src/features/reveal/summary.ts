@@ -67,3 +67,16 @@ export function announcement(result: RoundResult, youId: string): string {
 export function nextRoundLabel(round: number, totalRounds: number): string {
   return round >= totalRounds ? 'See results' : 'Next round'
 }
+
+/** Seconds of the reveal countdown that get the big 3-2-1. */
+export const BIG_COUNT_FROM = 3
+
+/** "Next round in 8 s" / "Results in 8 s": what the countdown is counting down to. */
+export function revealCountdownLabel(seconds: number, round: number, totalRounds: number): string {
+  return `${round >= totalRounds ? 'Results' : 'Next round'} in ${seconds} s`
+}
+
+/** Sparse screen reader cue: only the start of the last stretch, never every second. */
+export function revealAnnouncement(seconds: number, round: number, totalRounds: number): string {
+  return seconds === BIG_COUNT_FROM ? `${revealCountdownLabel(seconds, round, totalRounds)}.` : ''
+}

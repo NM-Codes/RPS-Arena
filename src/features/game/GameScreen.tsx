@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '../../components/ui/Button'
 import { useGame } from '../../hooks/useGame'
 import { settle } from '../../lib/gameClient'
 import { useCountdown } from '../../hooks/useNow'
@@ -15,7 +14,7 @@ export function GameScreen() {
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   // The pressed button (Start game / Next round) has just unmounted; land on the round heading.
-  // Runs once per round, so later re-renders (timer, lock-in) never steal focus.
+  // Runs once per round, so later re-renders (timer, move sent) never steal focus.
   useEffect(() => {
     headingRef.current?.focus()
   }, [state.round])
@@ -41,7 +40,7 @@ export function GameScreen() {
 function RoundView() {
   const { state, client } = useGame()
   const seconds = useCountdown(state.endsAt)
-  const [draft, setDraft] = useState<Move | null>(null)
+  const [pending, setPending] = useState<Move | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const lockedRef = useRef<HTMLDivElement>(null)
@@ -58,18 +57,16 @@ function RoundView() {
   const timeUp = state.endsAt !== null && seconds === 0
   const waiting = state.players.filter((p) => !p.hasLocked).length
 
-  function select(move: Move) {
-    setDraft(move)
+  async function play(move: Move) {
+    if (submitting) return
+    setPending(move)
     setError('')
-  }
-
-  async function lockIn() {
-    if (draft === null || submitting) return
     setSubmitting(true)
-    const result = await settle(() => client.submitMove(draft))
+    const result = await settle(() => client.submitMove(move))
     if (!mounted.current) return
     setSubmitting(false)
     if (!result.ok) {
+      setPending(null)
       setError(result.error)
       return
     }
@@ -88,16 +85,9 @@ function RoundView() {
           <h2 id="choose-heading" className="text-lg font-semibold">
             {timeUp ? 'Time is up' : 'Choose your move'}
           </h2>
-          <MovePicker labelledBy="choose-heading" value={draft} disabled={timeUp} onChange={select} />
-          <Button onClick={lockIn} disabled={draft === null || timeUp} aria-describedby="lock-hint">
-            Lock in{draft && ` ${MOVE_META[draft].label}`}
-          </Button>
+          <MovePicker labelledBy="choose-heading" pending={pending} disabled={timeUp || submitting} onPick={play} />
           <p id="lock-hint" className="text-sm text-muted">
-            {timeUp
-              ? 'You did not lock in this round, so it scores 0.'
-              : draft === null
-                ? 'Pick a move, then lock it in. You can change your pick until you lock in.'
-                : 'Locking in is final for this round.'}
+            {timeUp ? 'You did not play this round, so it scores 0.' : 'Tap a move to play it. It is final for this round.'}
           </p>
           {error && (
             <p role="alert" className="text-sm text-danger">
@@ -115,7 +105,7 @@ function RoundView() {
             {MOVE_META[locked].icon}
           </span>
           <div className="min-w-0">
-            <p className="text-lg font-semibold">Locked in: {MOVE_META[locked].label}</p>
+            <p className="text-lg font-semibold">You played: {MOVE_META[locked].label}</p>
             <p className="text-muted" role="status">
               {waiting === 0
                 ? 'Everyone is in. Revealing…'

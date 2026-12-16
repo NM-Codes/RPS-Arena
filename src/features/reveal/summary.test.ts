@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RoundResult } from '../../types/game'
-import { announcement, calculationLine, headline, nextRoundLabel } from './summary'
+import { announcement, calculationLine, headline, nextRoundLabel, revealAnnouncement, revealCountdownLabel } from './summary'
 
 function result(partial: Partial<RoundResult> & Pick<RoundResult, 'moves' | 'points'>): RoundResult {
   const counts = { rock: 0, paper: 0, scissors: 0 }
@@ -95,5 +95,19 @@ describe('nextRoundLabel', () => {
 
   it('says See results on the last round', () => {
     expect(nextRoundLabel(10, 10)).toBe('See results')
+  })
+})
+
+describe('revealCountdownLabel', () => {
+  it('counts down to the next round, and to the results after the last', () => {
+    expect(revealCountdownLabel(8, 4, 10)).toBe('Next round in 8 s')
+    expect(revealCountdownLabel(5, 10, 10)).toBe('Results in 5 s')
+  })
+})
+
+describe('revealAnnouncement', () => {
+  it('speaks once, at 3 s, never every second', () => {
+    expect(revealAnnouncement(3, 4, 10)).toBe('Next round in 3 s.')
+    for (const s of [12, 10, 5, 4, 2, 1, 0]) expect(revealAnnouncement(s, 4, 10)).toBe('')
   })
 })

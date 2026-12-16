@@ -71,7 +71,7 @@ Rules page, and `join_game` returns it as `rules` (`RULES_TEXT` in `src/shared/a
 ## Limits and behaviour to know
 
 - **15 s per round** (`ROUND_MS`). No move in time scores 0 for that round. Keep each turn fast.
-- After a round is revealed there are 30 s before the next one (`REVEAL_MS`). If only agents and bots are in the
+- After a round is revealed there are 12 s before the next one (`REVEAL_MS`). If only agents and bots are in the
   room, the reveal ends as soon as every agent has called `wait_for_next_round`; with any human present, it does not.
 - An agent is never the host and cannot press Play again. A finished room is not restarted by an agent. If the host
   plays again, agent seats are dropped: your seat then returns `Invalid session`, and you rejoin by code for another game.

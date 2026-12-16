@@ -34,7 +34,7 @@ const player = (over: Partial<PlayerView>): PlayerView => ({
 function view(over: Partial<GameView> = {}): GameView {
   return {
     roomCode: 'ABCD', roomName: 'Test room', lobbyStartsAt: null, phase: 'choosing', round: 2, totalRounds: 10,
-    modifier: { move: 'rock', value: 0.5 }, endsAt: 21_000, youId: 'id-agent', hostId: 'id-ann', myMove: null,
+    modifier: { move: 'rock', value: 0.5 }, endsAt: 21_000, revealUntil: null, youId: 'id-agent', hostId: 'id-ann', myMove: null,
     players: [
       player({ id: 'id-ann', name: 'Ann', total: 1.5, hasLocked: true }),
       player({ id: 'id-bot', name: 'Botty', isBot: true, total: 2 }),

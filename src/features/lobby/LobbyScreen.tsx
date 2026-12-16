@@ -8,7 +8,8 @@ import { settle, type ClientResult } from "../../lib/gameClient";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../../shared/constants";
 import { leaveAndFocusHome } from "../../app/leave";
 import { LobbyCountdown } from "./LobbyCountdown";
-import { aiMarker, buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from "./seats";
+import { SeatTag } from "./SeatTag";
+import { buildInviteUrl, buildSeatSlots, buildShareText, idleStatus, presenceText, seatSummary } from "./seats";
 import { addedPlayer, canAddBot, canStart as canStartGame, isHost, nextRemoveIndex } from "./rules";
 
 export function LobbyScreen() {
@@ -234,7 +235,6 @@ export function LobbyScreen() {
               }
               const p = slot.player;
               const presence = presenceText(p);
-              const marker = aiMarker(p);
               const botIndex = state.players.filter((q) => q.isBot).findIndex((q) => q.id === p.id);
               return (
                 <motion.li
@@ -250,11 +250,7 @@ export function LobbyScreen() {
                     {p.id === state.youId && (
                       <span className={`${badge} border-neon text-neon`}>You</span>
                     )}
-                    {marker && (
-                      <span className={`${badge} border-pop bg-rosewood text-white`}>
-                        AI<span className="sr-only">{marker.srText}</span>
-                      </span>
-                    )}
+                    <SeatTag player={p} />
                     {presence && <span className="text-sm whitespace-nowrap text-muted">{presence}</span>}
                   </span>
                   {host && p.isBot && (
