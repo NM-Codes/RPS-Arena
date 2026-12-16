@@ -43,6 +43,13 @@ Two views:
 - Guest: no controls except "Copy code" and "Leave"; a card says "Waiting for the host to start". If the host
   leaves, the earliest-joined connected human becomes host and the host controls appear (code in `engine.ts`; not
   exercised in the browser).
+**Add an AI player** card (everyone, below the Start button): a "Built-in bot" part with the host's Add bot button (host only) and
+a "Your own AI" part for outside AI agents. That part shows a ready prompt that already contains the room code and the
+MCP URL, and one "Copy prompt" button (the prompt is also selectable, for when copying fails). Copying turns the first open seat
+into "Waiting for your AI..." until an AI agent joins; then "<name> joined as an AI player" is announced in a `role="status"`
+region and the seat shows the AI tag. A collapsed "First time? Connect your AI" section (`aria-expanded`) holds the one-off
+`claude mcp add ...` command and the plain URL for other MCP clients. When the room is full, Copy prompt is `aria-disabled` with the reason.
+On localhost the MCP URL points at the Worker port (8787), since Vite only proxies `/api` and `/ws`.
 "Copy code" reports success or clipboard failure in a `role="status"` region. The list is never empty (the
 creator is always in it).
 
