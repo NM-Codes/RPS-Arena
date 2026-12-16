@@ -1,5 +1,5 @@
 export const ROUND_MS = 15000
-export const REVEAL_MS = 30000
+export const REVEAL_MS = 12000
 export const LOBBY_GRACE_MS = 60000
 export const EMPTY_ROOM_MS = 1800000
 export const FINISHED_ROOM_MS = 3600000

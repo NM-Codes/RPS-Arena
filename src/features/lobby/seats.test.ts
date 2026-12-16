@@ -48,7 +48,7 @@ describe('aiMarker', () => {
     expect(aiMarker(p('a'))).toBeNull()
   })
   it('names bots and AI agents differently', () => {
-    expect(aiMarker({ isBot: true, isAgent: false })).toEqual({ srText: ' bot' })
-    expect(aiMarker({ isBot: false, isAgent: true })).toEqual({ srText: ' agent' })
+    expect(aiMarker({ isBot: true, isAgent: false })).toEqual({ kind: 'bot', label: 'Bot', srText: '' })
+    expect(aiMarker({ isBot: false, isAgent: true })).toEqual({ kind: 'agent', label: 'AI', srText: ' agent' })
   })
 })

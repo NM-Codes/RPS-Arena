@@ -114,6 +114,15 @@ describe('viewFor: reveal and finished', () => {
     expect(v.history).toHaveLength(1)
     expect(v.modifier).toEqual(room.modifiers[0])
     expect(v.endsAt).toBeNull()
+    expect(v.revealUntil).toBe(START + 2 + REVEAL_MS)
+  })
+
+  it('has revealUntil only during the reveal', () => {
+    const room = started(2)
+    expect(viewFor(room, 'p1').revealUntil).toBeNull() // choosing
+    const revealed = submit(submit(room, 'p1', 'rock', START + 1), 'p2', 'scissors', START + 2)
+    expect(viewFor(revealed, 'p1').revealUntil).not.toBeNull()
+    expect(viewFor(tick(revealed, ctx(START + 2 + REVEAL_MS)), 'p1').revealUntil).toBeNull() // next round
   })
 
   it('has no modifier, no lastResult and the winners once finished', () => {

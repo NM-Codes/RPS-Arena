@@ -507,6 +507,7 @@ export function viewFor(room: Room, playerId: string): GameView {
     totalRounds: TOTAL_ROUNDS,
     modifier: inRound ? (room.modifiers[room.round - 1] ?? null) : null,
     endsAt: room.endsAt,
+    revealUntil: room.phase === 'reveal' ? room.revealUntil : null,
     players: room.seats.map((s) => ({
       id: s.id, name: s.name, isBot: s.isBot, isAgent: s.isAgent, hasLocked: hasLocked(room, s.id),
       total: s.total, connected: s.connected, left: s.left,

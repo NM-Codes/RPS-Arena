@@ -5,9 +5,10 @@ import { useGame } from '../../hooks/useGame'
 import type { RoundResult } from '../../types/game'
 import { formatPoints, formatSigned } from '../../lib/format'
 import { presenceLabel } from '../../lib/presence'
-import { aiMarker } from '../lobby/seats'
+import { SeatTag } from '../lobby/SeatTag'
 import { MOVE_META } from '../game/moves'
 import { DistributionBar } from './DistributionBar'
+import { RevealCountdown } from './RevealCountdown'
 import { ScoresPanel } from './ScoresPanel'
 import { announcement, calculationLine, headline, nextRoundLabel } from './summary'
 
@@ -89,12 +90,7 @@ function RevealContent({ result }: { result: RoundResult }) {
                     {you && (
                       <span className="rounded-full border border-neon px-2 text-xs font-semibold text-neon">You</span>
                     )}
-                    {aiMarker(p) && (
-                      <span className="rounded-full border border-pop bg-rosewood px-2 text-xs font-semibold text-white">
-                        AI
-                        <span className="sr-only">{aiMarker(p)?.srText}</span>
-                      </span>
-                    )}
+                    <SeatTag player={p} />
                     {presence && <span className="text-sm text-muted">{presence}</span>}
                     <span className="text-sm text-muted">{move ? MOVE_META[move].label : 'Did not play'}</span>
                   </span>
@@ -119,9 +115,21 @@ function RevealContent({ result }: { result: RoundResult }) {
         <ScoresPanel players={state.players} youId={state.youId} history={state.history} />
       </aside>
 
-      <Button className="lg:col-start-1" onClick={() => client.continueToNextRound()}>
-        {nextRoundLabel(state.round, state.totalRounds)}
-      </Button>
+      {/* On narrow screens the result is taller than the viewport, so the countdown and skip button stick to the bottom. */}
+      <div className="flex flex-col gap-3 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:-mx-4 max-lg:border-t max-lg:border-border max-lg:bg-surface/95 max-lg:px-4 max-lg:pt-3 max-lg:pb-4 max-lg:backdrop-blur lg:col-start-1">
+        {state.revealUntil !== null && (
+          <RevealCountdown
+            key={state.revealUntil}
+            revealUntil={state.revealUntil}
+            round={state.round}
+            totalRounds={state.totalRounds}
+          />
+        )}
+        {/* The countdown moves on by itself; this only skips the wait, so it is no longer the yellow call to action. */}
+        <Button variant="ghost" onClick={() => client.continueToNextRound()}>
+          {nextRoundLabel(state.round, state.totalRounds)} now
+        </Button>
+      </div>
     </main>
   )
 }

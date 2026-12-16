@@ -7,7 +7,7 @@ Status: multiplayer. The Worker and a `Room` Durable Object are the referee; the
 
 ## Flow
 
-Home -> Lobby -> Game (choose, lock in) -> Reveal -> (next round: Game ...) -> Results -> Play again -> Lobby.
+Home -> Lobby -> Game (tap a move) -> Reveal -> (next round: Game ...) -> Results -> Play again -> Lobby.
 
 - **Create:** Home, enter a name, "Create room". The lobby shows the 4-character room code; the creator is the host.
 - **Join:** Home, enter the code and a name, "Join room". The player lands in the same lobby. Share the code with
@@ -49,8 +49,8 @@ creator is always in it).
 **Game** (`features/game`). Purpose: pick a move and lock it in before the timer ends. Parts: round heading,
 modifier banner, timer, move picker, lock-in status dots. Deliberately no scores or history here, to keep the
 choice uncluttered; they are shown on the Reveal screen. States:
-- Choosing: "Lock in" disabled until a move is picked; hint text changes ("Locking in is final").
-- Locked: picker replaced by a "Locked in: X / Waiting for N players" card.
+- Choosing: tapping a move plays it at once (no confirm button); the choice is final. Arrow keys only move focus, Enter/Space play.
+- Locked: picker replaced by a "You played: X / Waiting for N players" card.
 - Timed out: picker and button disabled, heading "Time is up", hint says the round scores 0. This state was seen only in the earlier mock-based
   browser pass, not re-checked with the multiplayer server.
 - Submit error: `role="alert"` under the button (code path exists; not seen in the browser).
@@ -60,8 +60,12 @@ choice uncluttered; they are shown on the Reveal screen. States:
 everyone's points, then the running scores. Distribution bar plus a text list with the same numbers. A "Scores"
 section (standings with shared ranks, and a table of past rounds' move counts; empty state "No rounds played yet.")
 sits beside the result at 1024px and wider, and below it (above the Next button) on narrower screens. States: "didn't lock in" variant
-(0 points, red note); fallback "Waiting for results..." if there is no result yet (guard only). The reveal
-stays until a player presses the button; the server auto-advances after 30 s (`REVEAL_MS`) as a fallback.
+(0 points, red note); fallback "Waiting for results..." if there is no result yet (guard only). The server
+advances by itself after 12 s (`REVEAL_MS`). Under the result, a countdown ("Next round in N s", "Results in N s" after
+the last round) with a bar, and a big 3-2-1 for the last 3 s; it follows the server's `revealUntil`, so everyone sees the
+same time. The button ("Next round now" / "See results now") is a secondary, ghost button that only skips the wait.
+Screen readers hear the countdown once, at 3 s; the 3-2-1 is aria-hidden; the bar stops animating under reduced motion.
+There is no pause yet (WCAG 2.2.1 Timing Adjustable is a known gap for the reveal).
 
 **Results** (`features/results`). Purpose: final ranking. Ties share a rank and show "Winner" on each winner, or "Shared win" on a tie;
 negative totals are formatted with a real minus sign. "Play again" is shown only to the host; everyone else sees "Waiting for the host to play again". A player who has

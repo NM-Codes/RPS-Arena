@@ -18,7 +18,7 @@ Each colour has one job. If a new element does not fit a role, it uses the neutr
 | 3. State and focus | neon cyan `#00f0ff` | `neon` | Glass edge, hover and selected state, "You" and "Your pick", focus outline, timer bar, step numbers | Body text |
 | 4. Labels and meta | pink `#e8689a` | `pop-text` | Small uppercase labels and sub-headings, modifier amount | Large fills |
 | | `#c2396b` | `pop` | Modifier banner border and glow (non-text, 3:1) | Text (about 3:1 only) |
-| | `#7a1f3d` rosewood | `rosewood` | Fill behind the white "AI" badge text | Text |
+| | `#7a1f3d` rosewood | `rosewood` | Fill behind the white "AI" tag (an outside AI agent). Built-in bots get a dashed neutral "Bot" tag instead | Text |
 | 5. Result | green `#34d399` | `win` | Winner, locked-in | Selection (that is neon) |
 | | red `#f87171` | `danger` | Errors, last 5 seconds of the timer | Decoration |
 
@@ -49,7 +49,7 @@ for UI boundaries (borders, focus).
 | white on rosewood badge | 10.0 | pass |
 | neon edge (45 %) on glass | 3.4 | pass (UI component boundary) |
 
-Meaning is never carried by colour alone: states also have text (`You`, `AI`, `Winner`, "Your pick", signed numbers,
+Meaning is never carried by colour alone: states also have text (`You`, `Bot`, `AI`, `Winner`, "Your pick", signed numbers,
 "locked in" / "still choosing" for screen readers).
 
 Not yet checked: a full automated audit in the browser (axe or Lighthouse), and the pairs above were computed from the
