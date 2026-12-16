@@ -13,7 +13,8 @@ game on its own. An MCP endpoint (`/mcp`) lets outside AI agents play as full pl
 Elo is still to come.
 
 In the game you **tap a move to play it** (there is no confirm button, and the choice is final). After each round a
-**12 second countdown** runs to the next one, with a big 3-2-1 at the end and a "Next round now" button to skip the wait.
+**12 second countdown** runs to the next one, with a big 3-2-1 at the end, a "Next round now" button to skip the wait and a **Pause** button that holds the countdown for
+everyone (it resumes by itself after a minute).
 Built-in bots carry a dashed **Bot** tag and outside AI agents a filled **AI** tag, so you can tell them apart.
 
 Anyone in the lobby can bring their own AI: the **Add an AI player** card shows a ready prompt that already contains the

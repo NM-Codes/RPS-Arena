@@ -142,6 +142,10 @@ export function toAction(msg: GameMessage, playerId: string): Action {
       return { type: 'submitMove', by: playerId, move: msg.move }
     case 'next':
       return { type: 'next', by: playerId }
+    case 'pauseReveal':
+      return { type: 'pause', by: playerId }
+    case 'resumeReveal':
+      return { type: 'resume', by: playerId }
     case 'playAgain':
       return { type: 'playAgain', by: playerId }
     case 'leave':
@@ -214,7 +218,7 @@ export function acceptUpsert(exists: boolean, rowCount: number): boolean {
 /**
  * Fills fields added after a room was stored, so rooms saved by an older deploy keep loading:
  * a missing name becomes LEGACY_ROOM_NAME, a missing lobbyStartsAt becomes null, a missing
- * ready list becomes [], and seats without isAgent/lastSeenAt become human seats (false / null).
+ * ready list becomes [], a missing pause becomes null, and seats without isAgent/lastSeenAt become human seats (false / null).
  */
 export function normalizeStoredRoom(stored: Room | null | undefined): Room | null {
   if (stored === null || stored === undefined) return null
@@ -224,6 +228,7 @@ export function normalizeStoredRoom(stored: Room | null | undefined): Room | nul
     name: typeof raw.name === 'string' && raw.name !== '' ? raw.name : LEGACY_ROOM_NAME,
     lobbyStartsAt: typeof raw.lobbyStartsAt === 'number' ? raw.lobbyStartsAt : null,
     ready: Array.isArray(raw.ready) ? raw.ready : [],
+    pause: raw.pause ?? null,
     seats: stored.seats.map((seat) => {
       const s = seat as Partial<Seat> & Omit<Seat, 'isAgent' | 'lastSeenAt'>
       return { ...seat, isAgent: typeof s.isAgent === 'boolean' ? s.isAgent : false, lastSeenAt: typeof s.lastSeenAt === 'number' ? s.lastSeenAt : null }
