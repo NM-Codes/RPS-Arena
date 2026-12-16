@@ -11,6 +11,8 @@ const valid = [
   { type: 'removeBot', playerId: 'b1' },
   { type: 'submitMove', move: 'rock' },
   { type: 'next' },
+  { type: 'pauseReveal' },
+  { type: 'resumeReveal' },
   { type: 'playAgain' },
   { type: 'leave' },
   { type: 'sync' },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RoundResult } from '../../types/game'
-import { announcement, calculationLine, headline, nextRoundLabel, revealAnnouncement, revealCountdownLabel } from './summary'
+import { announcement, calculationLine, headline, nextRoundLabel, pauseAnnouncement, pausedByLabel, revealAnnouncement, revealCountdownLabel } from './summary'
 
 function result(partial: Partial<RoundResult> & Pick<RoundResult, 'moves' | 'points'>): RoundResult {
   const counts = { rock: 0, paper: 0, scissors: 0 }
@@ -109,5 +109,17 @@ describe('revealAnnouncement', () => {
   it('speaks once, at 3 s, never every second', () => {
     expect(revealAnnouncement(3, 4, 10)).toBe('Next round in 3 s.')
     for (const s of [12, 10, 5, 4, 2, 1, 0]) expect(revealAnnouncement(s, 4, 10)).toBe('')
+  })
+})
+
+describe('pause texts', () => {
+  it('names who paused, or says "You paused"', () => {
+    expect(pausedByLabel('Ann', false)).toBe('Paused by Ann')
+    expect(pausedByLabel('Ann', true)).toBe('You paused')
+  })
+  it('announces the pause once and the resume once, and is silent otherwise', () => {
+    expect(pauseAnnouncement(true, true, 'Ann', false)).toContain('Paused by Ann')
+    expect(pauseAnnouncement(false, true, 'Ann', false)).toBe('Resumed.')
+    expect(pauseAnnouncement(false, false, 'Ann', false)).toBe('')
   })
 })

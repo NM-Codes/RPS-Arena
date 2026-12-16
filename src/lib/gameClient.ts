@@ -15,6 +15,9 @@ export interface GameClient {
   removeBot(playerId: string): Promise<ClientResult>
   submitMove(move: Move): Promise<ClientResult>
   continueToNextRound(): void
+  /** Holds the reveal countdown for everyone (any player); it resumes by itself after a while. */
+  pauseReveal(): void
+  resumeReveal(): void
   playAgain(): void
   /** Leaves the current room and returns to the empty state. */
   leave(): void

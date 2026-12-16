@@ -26,6 +26,8 @@ export type RoundResult = {
   points: Record<string, number>
 }
 
+export type RevealPause = { byId: string; leftMs: number; resumesAt: number }
+
 export type GameState = {
   roomCode: string
   roomName: string
@@ -38,6 +40,8 @@ export type GameState = {
   endsAt: number | null
   /** Server epoch ms (client: local clock) when the reveal ends and the next round opens; null outside a reveal. */
   revealUntil: number | null
+  /** While a player holds the reveal: who, the time that was left, and when it resumes by itself (client: local clock). */
+  revealPause: RevealPause | null
   players: PlayerView[]
   youId: string
   hostId: string

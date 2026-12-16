@@ -103,6 +103,8 @@ describe('toAction', () => {
     expect(toAction({ reqId: 1, type: 'addBot' }, me)).toEqual({ type: 'addBot', by: me })
     expect(toAction({ reqId: 1, type: 'submitMove', move: 'rock' }, me)).toEqual({ type: 'submitMove', by: me, move: 'rock' })
     expect(toAction({ reqId: 1, type: 'next' }, me)).toEqual({ type: 'next', by: me })
+    expect(toAction({ reqId: 1, type: 'pauseReveal' }, me)).toEqual({ type: 'pause', by: me })
+    expect(toAction({ reqId: 1, type: 'resumeReveal' }, me)).toEqual({ type: 'resume', by: me })
     expect(toAction({ reqId: 1, type: 'playAgain' }, me)).toEqual({ type: 'playAgain', by: me })
     expect(toAction({ reqId: 1, type: 'leave' }, me)).toEqual({ type: 'leave', playerId: me })
   })
@@ -227,6 +229,10 @@ describe('normalizeStoredRoom', () => {
   it('passes null/undefined through as null', () => {
     expect(normalizeStoredRoom(undefined)).toBeNull()
     expect(normalizeStoredRoom(null)).toBeNull()
+  })
+  it('fills a missing pause with null', () => {
+    const { pause: _pause, ...legacy } = newRoom('ABCD', ctx, 'Old')
+    expect(normalizeStoredRoom(legacy as Room)?.pause).toBeNull()
   })
   it('fills name and lobbyStartsAt for a room stored before they existed', () => {
     const { name: _name, lobbyStartsAt: _at, ...legacy } = newRoom('ABCD', ctx, 'Ignored')

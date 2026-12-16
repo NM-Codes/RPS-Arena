@@ -75,7 +75,12 @@ advances by itself after 12 s (`REVEAL_MS`). Under the result, a countdown ("Nex
 the last round) with a bar, and a big 3-2-1 for the last 3 s; it follows the server's `revealUntil`, so everyone sees the
 same time. The button ("Next round now" / "See results now") is a secondary, ghost button that only skips the wait.
 Screen readers hear the countdown once, at 3 s; the 3-2-1 is aria-hidden; the bar stops animating under reduced motion.
-There is no pause yet (WCAG 2.2.1 Timing Adjustable is a known gap for the reveal).
+Next to "Next round now" there is a **Pause** button (WCAG 2.2.1 Timing Adjustable). Any present human can pause or resume the
+reveal for the whole room; agents and bots cannot. While paused the bar is frozen and the line reads "Paused by Ann" or
+"You paused", with the time that was left and "Resumes by itself in N s" (`PAUSE_MAX_MS`, 60 s, so a room is never held for good).
+Resume is then the one yellow button, and "Next round now" is `aria-disabled` and ignored by the server. After a resume the
+countdown has at least 3 s left (`RESUME_MIN_MS`) so the 3-2-1 can play. Pause and Resume are one button, so focus stays on it.
+The pause and the resume are each announced once ("Paused by Ann. The next round waits...", "Resumed.").
 
 **Results** (`features/results`). Purpose: final ranking. Ties share a rank and show "Winner" on each winner, or "Shared win" on a tie;
 negative totals are formatted with a real minus sign. "Play again" is shown only to the host; everyone else sees "Waiting for the host to play again". A player who has
