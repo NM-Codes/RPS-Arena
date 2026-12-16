@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOT_NAMES, MAX_PLAYERS } from '../../shared/constants'
-import { addedPlayer, canAddBot, canStart, isHost, nextRemoveIndex } from './rules'
+import { addedAgent, addedPlayer, canAddAgent, canAddBot, canStart, isHost, nextRemoveIndex } from './rules'
 
 const humans = (n: number) => Array.from({ length: n }, () => ({ isBot: false }))
 const bots = (n: number) => Array.from({ length: n }, () => ({ isBot: true }))
@@ -32,5 +32,20 @@ describe('lobby rules', () => {
     const players = [{ id: 'a' }, { id: 'b' }]
     expect(addedPlayer(new Set(['a']), players)).toEqual({ id: 'b' })
     expect(addedPlayer(new Set(['a', 'b']), players)).toBeUndefined()
+  })
+})
+
+describe('AI agent seats', () => {
+  it('needs a free seat, but no bot name', () => {
+    expect(canAddAgent(humans(MAX_PLAYERS - 1))).toBe(true)
+    expect(canAddAgent(humans(MAX_PLAYERS))).toBe(false)
+    expect(canAddAgent([...humans(1), ...bots(BOT_NAMES.length)])).toBe(true)
+  })
+  it('finds an AI agent that joined since, and ignores humans and bots that did', () => {
+    const before = new Set(['h1'])
+    const p = (id: string, isAgent: boolean) => ({ id, isAgent })
+    expect(addedAgent(before, [p('h1', false), p('b1', false)])).toBeUndefined()
+    expect(addedAgent(before, [p('h1', false), p('a1', true)])).toEqual(p('a1', true))
+    expect(addedAgent(new Set(['h1', 'a1']), [p('h1', false), p('a1', true)])).toBeUndefined()
   })
 })

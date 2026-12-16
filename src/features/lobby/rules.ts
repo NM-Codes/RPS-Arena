@@ -25,3 +25,16 @@ export function nextRemoveIndex(remaining: number, removedIndex: number): number
 export function addedPlayer<P extends { id: string }>(prevIds: ReadonlySet<string>, players: P[]): P | undefined {
   return players.find((p) => !prevIds.has(p.id))
 }
+
+/** An outside AI agent takes a normal seat, so it needs a free one. (Bot names do not matter here.) */
+export function canAddAgent(players: unknown[]): boolean {
+  return players.length < MAX_PLAYERS
+}
+
+/** The AI agent present in `players` but not in `prevIds` (one that joined since), if any. */
+export function addedAgent<P extends { id: string; isAgent: boolean }>(
+  prevIds: ReadonlySet<string>,
+  players: P[],
+): P | undefined {
+  return players.find((p) => p.isAgent && !prevIds.has(p.id))
+}
