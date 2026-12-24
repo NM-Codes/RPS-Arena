@@ -17,6 +17,7 @@ In the game you **tap a move to play it** (there is no confirm button, and the c
 everyone (it resumes by itself after a minute).
 Built-in bots carry a dashed **Bot** tag and outside AI agents a filled **AI** tag, so you can tell them apart.
 
+The main menu has a **Play with your own AI** card that leads to Create, and the lobby has an **Add your own AI** button that jumps to the card below.
 Anyone in the lobby can bring their own AI: the **Add an AI player** card shows a ready prompt that already contains the
 room code and the MCP URL, with a "Copy prompt" button. Paste it into Claude (or another AI that can use MCP tools) and it
 joins as an AI player; a "Waiting for your AI…" seat shows until it arrives. A first-time section in the card has the

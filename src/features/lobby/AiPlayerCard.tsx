@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import { Button } from '../../components/ui/Button'
 import { buildAgentPrompt, mcpAddCommand, mcpUrl } from './seats'
 
@@ -11,6 +11,8 @@ type Props = {
   botControls: ReactNode | null
   /** Called when the prompt was copied, so the lobby can show a "Waiting for your AI" seat. */
   onPromptCopied: () => void
+  /** Lets the lobby's "Add your own AI" button scroll to this card and focus its heading. */
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
 const CODE_BLOCK = 'rounded-lg bg-surface/70 px-3 py-2 text-sm break-words text-text select-all'
@@ -20,7 +22,7 @@ const CODE_BLOCK = 'rounded-lg bg-surface/70 px-3 py-2 text-sm break-words text-
  * the prompt already contains the room code, so the player only pastes it into their AI. A collapsed
  * "first time" section holds the one-off setup. The prompt stays visible and selectable in case copying fails.
  */
-export function AiPlayerCard({ roomCode, origin, full, botControls, onPromptCopied }: Props) {
+export function AiPlayerCard({ roomCode, origin, full, botControls, onPromptCopied, headingRef }: Props) {
   const [message, setMessage] = useState('')
   const [setupOpen, setSetupOpen] = useState(false)
   const prompt = buildAgentPrompt(origin, roomCode)
@@ -39,7 +41,12 @@ export function AiPlayerCard({ roomCode, origin, full, botControls, onPromptCopi
 
   return (
     <section aria-labelledby="ai-heading" className="flex flex-col gap-5 glass rounded-2xl p-5 sm:p-6">
-      <h2 id="ai-heading" className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase">
+      <h2
+        id="ai-heading"
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-sm font-semibold tracking-[0.2em] text-pop-text uppercase focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon"
+      >
         Add an AI player
       </h2>
 

@@ -1,6 +1,6 @@
 import { useId } from 'react'
 
-type Variant = 'join' | 'create'
+type Variant = 'join' | 'create' | 'ai'
 
 type Props = {
   variant: Variant
@@ -9,6 +9,10 @@ type Props = {
   /** Small live hint under the description (e.g. "3 open rooms"); '' shows nothing. */
   hint?: string
   onSelect: () => void
+  /** A slimmer card without the tall minimum height (the AI card under the two main ones). */
+  compact?: boolean
+  /** Extra classes on the button, e.g. to span both columns of the grid. */
+  className?: string
 }
 
 /**
@@ -29,10 +33,17 @@ const styles: Record<Variant, { card: string; label: string; labelText: string; 
     labelText: 'Host a game',
     icon: 'text-pop-text border-pop/60 bg-pop/15',
   },
+  // The AI path wears the same rosewood as the "AI" tag in the lobby, so the two are recognised as one thing.
+  ai: {
+    card: 'border-pop/40 hover:border-pop hover:shadow-[0_0_40px_-8px_var(--color-pop)] focus-visible:shadow-[0_0_40px_-8px_var(--color-pop)]',
+    label: 'text-pop-text',
+    labelText: 'Bring your own AI',
+    icon: 'text-white border-pop bg-rosewood',
+  },
 }
 
 /** A large navigation card. The whole card is one real button (keyboard, focus ring, at least 44 px). */
-export function MenuCard({ variant, title, description, hint = '', onSelect }: Props) {
+export function MenuCard({ variant, title, description, hint = '', onSelect, compact = false, className = '' }: Props) {
   const titleId = useId()
   const descId = useId()
   const s = styles[variant]
@@ -43,14 +54,14 @@ export function MenuCard({ variant, title, description, hint = '', onSelect }: P
       onClick={onSelect}
       aria-labelledby={titleId}
       aria-describedby={descId}
-      className={`group glass relative flex min-h-40 w-full flex-col items-start gap-3 rounded-2xl border-2 p-5 sm:min-h-48 sm:gap-4 sm:p-6 text-left transition-[transform,box-shadow,border-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon motion-safe:hover:-translate-y-1 motion-safe:active:translate-y-0 motion-safe:active:scale-[0.98] md:p-7 ${s.card}`}
+      className={`group glass relative flex w-full ${compact ? 'flex-row items-center gap-4 p-4 sm:p-5' : 'min-h-40 flex-col items-start gap-3 p-5 sm:min-h-48 sm:gap-4 sm:p-6 md:p-7'} rounded-2xl border-2 text-left transition-[transform,box-shadow,border-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-neon motion-safe:hover:-translate-y-1 motion-safe:active:translate-y-0 motion-safe:active:scale-[0.98] ${s.card} ${className}`}
     >
-      <span className="flex w-full items-start justify-between gap-4">
+      <span className={`flex items-start justify-between gap-4 ${compact ? '' : 'w-full'}`}>
         <span
           aria-hidden="true"
           className={`inline-flex size-12 shrink-0 sm:size-14 items-center justify-center rounded-2xl border ${s.icon}`}
         >
-          {variant === 'join' ? <JoinIcon /> : <CreateIcon />}
+          {variant === 'join' ? <JoinIcon /> : variant === 'create' ? <CreateIcon /> : <AiIcon />}
         </span>
         {variant === 'create' && (
           <span
@@ -68,9 +79,9 @@ export function MenuCard({ variant, title, description, hint = '', onSelect }: P
         )}
       </span>
 
-      <span className="flex flex-col gap-2">
+      <span className={`flex flex-col ${compact ? 'gap-1' : 'gap-2'}`}>
         <span className={`text-sm font-semibold tracking-[0.2em] uppercase ${s.label}`}>{s.labelText}</span>
-        <span id={titleId} className="text-2xl font-bold text-white sm:text-3xl">
+        <span id={titleId} className={`font-bold text-white ${compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'}`}>
           {title}
         </span>
         <span id={descId} className="text-base text-muted">
@@ -86,6 +97,11 @@ export function MenuCard({ variant, title, description, hint = '', onSelect }: P
           )}
         </span>
       </span>
+      {variant === 'ai' && (
+        <span aria-hidden="true" className="ml-auto shrink-0 text-pop-text">
+          <Arrow />
+        </span>
+      )}
     </button>
   )
 }
@@ -99,6 +115,20 @@ function JoinIcon() {
         <path d="M4 14h12" />
         <path d="m12 9.5 4.5 4.5-4.5 4.5" />
       </g>
+    </svg>
+  )
+}
+
+/** A small robot head: the AI path. */
+function AiIcon() {
+  return (
+    <svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="5" y="9" width="18" height="13" rx="3.5" />
+      <path d="M14 9V5" />
+      <circle cx="14" cy="4" r="1.2" fill="currentColor" />
+      <circle cx="10.5" cy="15" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="17.5" cy="15" r="1.3" fill="currentColor" stroke="none" />
+      <path d="M11 19h6" />
     </svg>
   )
 }

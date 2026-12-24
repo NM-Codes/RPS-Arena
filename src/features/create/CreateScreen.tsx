@@ -90,7 +90,7 @@ export function CreateScreen() {
               </li>
             ))}
           </ul>
-          <p className="text-sm text-muted">Every room uses these settings. You can add bots in the lobby.</p>
+          <p className="text-sm text-muted">Every room uses these settings. In the lobby you can add bots or bring your own AI.</p>
         </section>
 
         <div className="flex flex-col gap-3">

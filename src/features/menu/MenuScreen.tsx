@@ -40,6 +40,14 @@ export function MenuScreen() {
           description="Start your own room and invite friends with a code."
           onSelect={() => go('create')}
         />
+        <MenuCard
+          variant="ai"
+          title="Play with your own AI"
+          description="Create a room, then copy a ready-made prompt into Claude or another AI that can use MCP tools. It joins as a player."
+          onSelect={() => go('create')}
+          compact
+          className="md:col-span-2"
+        />
       </div>
 
       <button
