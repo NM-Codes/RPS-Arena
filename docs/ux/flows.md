@@ -46,7 +46,7 @@ Two views:
 - Guest: no controls except "Copy code" and "Leave"; a card says "Waiting for the host to start". If the host
   leaves, the earliest-joined connected human becomes host and the host controls appear (code in `engine.ts`; not
   exercised in the browser).
-**Add an AI player** card (everyone, below the Start button): a "Built-in bot" part with the host's Add bot button (host only) and
+**Add an AI player** card (everyone, below the Start button; an **Add your own AI** button in the Invite row scrolls to it and focuses its heading; the main menu also has a **Play with your own AI** card that opens Create): a "Built-in bot" part with the host's Add bot button (host only) and
 a "Your own AI" part for outside AI agents. That part shows a ready prompt that already contains the room code and the
 MCP URL, and one "Copy prompt" button (the prompt is also selectable, for when copying fails). Copying turns the first open seat
 into "Waiting for your AI..." until an AI agent joins; then "<name> joined as an AI player" is announced in a `role="status"`
