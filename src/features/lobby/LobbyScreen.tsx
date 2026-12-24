@@ -28,6 +28,7 @@ export function LobbyScreen() {
   const playersHeadingRef = useRef<HTMLHeadingElement>(null);
   const addBotRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const aiHeadingRef = useRef<HTMLHeadingElement>(null);
   // What to do with focus once the state that follows an add/remove arrives.
   const intent = useRef<
     | { kind: "remove"; id: string; name: string; index: number }
@@ -82,6 +83,14 @@ export function LobbyScreen() {
 
   const inviteUrl = buildInviteUrl(window.location.origin, state.roomCode);
   const canShare = typeof navigator.share === "function";
+
+  // The card sits below the seats, out of sight on a normal screen: this button, in the Invite row, takes you to it.
+  function goToAiCard() {
+    const heading = aiHeadingRef.current;
+    if (!heading) return;
+    heading.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    heading.focus({ preventScroll: true });
+  }
 
   async function copy(text: string, done: string, fallback: string) {
     try {
@@ -228,6 +237,9 @@ export function LobbyScreen() {
               Share
             </Button>
           )}
+          <Button variant="ghost" onClick={goToAiCard}>
+            Add your own AI
+          </Button>
         </div>
         <p role="status" className="min-h-5 text-sm text-muted">
           {copyMessage}
@@ -342,6 +354,7 @@ export function LobbyScreen() {
           origin={window.location.origin}
           full={!canAddAgent(state.players)}
           botControls={botControls}
+          headingRef={aiHeadingRef}
           onPromptCopied={() => setAiWait({ ids: new Set(state.players.map((p) => p.id)) })}
         />
         <Button variant="ghost" onClick={() => leaveAndFocusHome(client)}>
